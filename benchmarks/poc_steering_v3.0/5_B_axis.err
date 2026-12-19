@@ -1,0 +1,28 @@
+  Modelo: qwen2.5-1.5b-instruct
+  Hidden dim: 1536
+  Layers: 28
+  Heads (Q): 12
+  Heads (KV): 2 (GQA)
+  Head dim: 128
+  FFN dim: 8960
+  Vocab: 151936
+  Cargando 339 tensores...
+  RAM usada (datos cuantizados): 1059.89 MB
+  Tensores cargados: 339
+  Tokenizer: 151936 tokens
+  Merges: 151387
+  BOS token ID: 151643
+  EOS token ID: 151645
+[steer]    dominio=B (Medico - Protocolos MINSAL) control=axis dim=1536 alpha=0.1 threshold=0
+[steer]    steps=48 ood_steps=43 ood_rate=89.5833 %
+[steer]    confidence: mean=-0.052024 min=-0.0990051 max=0.0397766
+
+[modelo]  /home/marco/source/repos/qwen-quant-lab/models/qwen15-Q4_K_M.gguf
+[ppl]     PPL_base=1.63917
+[carga]   0.699171 s
+[ram]     1059.89 MB
+[modo]    raw
+[ctx]     2048 tokens
+[prefill] 334.042 ms
+[decode]  90.2479 ms/token
+[total]   48 tokens en 4.66594 s (10.2873 tok/s)

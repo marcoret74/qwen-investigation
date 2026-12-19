@@ -1,0 +1,414 @@
+{
+  "name": "Q3_K_S_tie",
+  "model": "/home/marco/source/repos/qwen-investigation/models/qwen15-Q3_K_S.gguf",
+  "n": 50,
+  "correct_strict": 23,
+  "correct_alias": 26,
+  "accuracy_strict": 0.46,
+  "accuracy_alias": 0.52,
+  "latency_ms_p50": 1325.9348459978355,
+  "total_s": 71.8849149269954,
+  "peak_rss_mb": 0,
+  "per_fact": [
+    {
+      "pais": "Chile",
+      "esperado": "Santiago",
+      "respuesta": "Santiago",
+      "estricto": true,
+      "alias": true,
+      "latencia_ms": 4865.857392003818
+    },
+    {
+      "pais": "Argentina",
+      "esperado": "Buenos Aires",
+      "respuesta": "Santiago del Estero",
+      "estricto": false,
+      "alias": false,
+      "latencia_ms": 1381.5113570017274
+    },
+    {
+      "pais": "Brasil",
+      "esperado": "Brasilia",
+      "respuesta": "São Paulo",
+      "estricto": false,
+      "alias": false,
+      "latencia_ms": 1286.1854049988324
+    },
+    {
+      "pais": "Perú",
+      "esperado": "Lima",
+      "respuesta": "Lima",
+      "estricto": true,
+      "alias": true,
+      "latencia_ms": 1325.9348459978355
+    },
+    {
+      "pais": "Colombia",
+      "esperado": "Bogotá",
+      "respuesta": "Santamaría",
+      "estricto": false,
+      "alias": false,
+      "latencia_ms": 1369.5195649997913
+    },
+    {
+      "pais": "Uruguay",
+      "esperado": "Montevideo",
+      "respuesta": "São Paulo",
+      "estricto": false,
+      "alias": false,
+      "latencia_ms": 1276.7511109996121
+    },
+    {
+      "pais": "Paraguay",
+      "esperado": "Asunción",
+      "respuesta": "Asunción",
+      "estricto": true,
+      "alias": true,
+      "latencia_ms": 1330.7731629975024
+    },
+    {
+      "pais": "Bolivia",
+      "esperado": "La Paz",
+      "respuesta": "Sucre",
+      "estricto": false,
+      "alias": false,
+      "latencia_ms": 1148.0087019954226
+    },
+    {
+      "pais": "Ecuador",
+      "esperado": "Quito",
+      "respuesta": "Quito",
+      "estricto": true,
+      "alias": true,
+      "latencia_ms": 1190.8323300012853
+    },
+    {
+      "pais": "Venezuela",
+      "esperado": "Caracas",
+      "respuesta": "Caracas",
+      "estricto": true,
+      "alias": true,
+      "latencia_ms": 1170.3381840052316
+    },
+    {
+      "pais": "México",
+      "esperado": "Ciudad de México",
+      "respuesta": "México City",
+      "estricto": false,
+      "alias": true,
+      "latencia_ms": 1304.1672940016724
+    },
+    {
+      "pais": "España",
+      "esperado": "Madrid",
+      "respuesta": "Madrid",
+      "estricto": true,
+      "alias": true,
+      "latencia_ms": 1128.526446998876
+    },
+    {
+      "pais": "Francia",
+      "esperado": "París",
+      "respuesta": "París",
+      "estricto": true,
+      "alias": true,
+      "latencia_ms": 1227.0080529997358
+    },
+    {
+      "pais": "Italia",
+      "esperado": "Roma",
+      "respuesta": "Madrid",
+      "estricto": false,
+      "alias": false,
+      "latencia_ms": 1203.7320390008972
+    },
+    {
+      "pais": "Alemania",
+      "esperado": "Berlín",
+      "respuesta": "Berlin",
+      "estricto": true,
+      "alias": true,
+      "latencia_ms": 1279.6479089956847
+    },
+    {
+      "pais": "Portugal",
+      "esperado": "Lisboa",
+      "respuesta": "Madrid",
+      "estricto": false,
+      "alias": false,
+      "latencia_ms": 1256.0588030028157
+    },
+    {
+      "pais": "Reino Unido",
+      "esperado": "Londres",
+      "respuesta": "Londres",
+      "estricto": true,
+      "alias": true,
+      "latencia_ms": 1543.091789004393
+    },
+    {
+      "pais": "Rusia",
+      "esperado": "Moscú",
+      "respuesta": "Moscu",
+      "estricto": true,
+      "alias": true,
+      "latencia_ms": 1254.2475240043132
+    },
+    {
+      "pais": "Japón",
+      "esperado": "Tokio",
+      "respuesta": "Tokio",
+      "estricto": true,
+      "alias": true,
+      "latencia_ms": 1280.5865519985673
+    },
+    {
+      "pais": "China",
+      "esperado": "Pekín",
+      "respuesta": "Péstrictingdao",
+      "estricto": false,
+      "alias": false,
+      "latencia_ms": 1496.9755339989206
+    },
+    {
+      "pais": "India",
+      "esperado": "Nueva Delhi",
+      "respuesta": "Delhi",
+      "estricto": false,
+      "alias": true,
+      "latencia_ms": 1210.316922995844
+    },
+    {
+      "pais": "Egipto",
+      "esperado": "El Cairo",
+      "respuesta": "Cairo",
+      "estricto": false,
+      "alias": true,
+      "latencia_ms": 1243.2476329995552
+    },
+    {
+      "pais": "Australia",
+      "esperado": "Canberra",
+      "respuesta": "Canberra",
+      "estricto": true,
+      "alias": true,
+      "latencia_ms": 1122.8064410024672
+    },
+    {
+      "pais": "Canadá",
+      "esperado": "Ottawa",
+      "respuesta": "Canadá no tiene una capital en",
+      "estricto": false,
+      "alias": false,
+      "latencia_ms": 1770.2964780037291
+    },
+    {
+      "pais": "Estados Unidos",
+      "esperado": "Washington",
+      "respuesta": "Nueva York",
+      "estricto": false,
+      "alias": false,
+      "latencia_ms": 1345.136719995935
+    },
+    {
+      "pais": "Grecia",
+      "esperado": "Atenas",
+      "respuesta": "La capital de Grecia es N",
+      "estricto": false,
+      "alias": false,
+      "latencia_ms": 1800.588568999956
+    },
+    {
+      "pais": "Polonia",
+      "esperado": "Varsovia",
+      "respuesta": "Praga",
+      "estricto": false,
+      "alias": false,
+      "latencia_ms": 1402.7198840049095
+    },
+    {
+      "pais": "Suecia",
+      "esperado": "Estocolmo",
+      "respuesta": "Oslo",
+      "estricto": false,
+      "alias": false,
+      "latencia_ms": 1374.3270350023522
+    },
+    {
+      "pais": "Noruega",
+      "esperado": "Oslo",
+      "respuesta": "Copenhague",
+      "estricto": false,
+      "alias": false,
+      "latencia_ms": 1339.973016998556
+    },
+    {
+      "pais": "Suiza",
+      "esperado": "Berna",
+      "respuesta": "Zurich",
+      "estricto": false,
+      "alias": false,
+      "latencia_ms": 1338.9700389961945
+    },
+    {
+      "pais": "Países Bajos",
+      "esperado": "Ámsterdam",
+      "respuesta": "Amsterdán",
+      "estricto": false,
+      "alias": false,
+      "latencia_ms": 1582.9018840013305
+    },
+    {
+      "pais": "Bélgica",
+      "esperado": "Bruselas",
+      "respuesta": "Bruselas",
+      "estricto": true,
+      "alias": true,
+      "latencia_ms": 1485.984915998415
+    },
+    {
+      "pais": "Austria",
+      "esperado": "Viena",
+      "respuesta": "Viena",
+      "estricto": true,
+      "alias": true,
+      "latencia_ms": 1139.0016799996374
+    },
+    {
+      "pais": "Irlanda",
+      "esperado": "Dublín",
+      "respuesta": "Dublin",
+      "estricto": true,
+      "alias": true,
+      "latencia_ms": 1295.1597110004514
+    },
+    {
+      "pais": "Dinamarca",
+      "esperado": "Copenhague",
+      "respuesta": "Copenhague",
+      "estricto": true,
+      "alias": true,
+      "latencia_ms": 1371.8032510005287
+    },
+    {
+      "pais": "Finlandia",
+      "esperado": "Helsinki",
+      "respuesta": "Helsinki",
+      "estricto": true,
+      "alias": true,
+      "latencia_ms": 1255.30711600004
+    },
+    {
+      "pais": "Islandia",
+      "esperado": "Reikiavik",
+      "respuesta": "Reykjavík",
+      "estricto": false,
+      "alias": false,
+      "latencia_ms": 1500.8349589988939
+    },
+    {
+      "pais": "Turquía",
+      "esperado": "Ankara",
+      "respuesta": "Estambul (en inglés: Istanbul",
+      "estricto": false,
+      "alias": false,
+      "latencia_ms": 1711.8366360009531
+    },
+    {
+      "pais": "Marruecos",
+      "esperado": "Rabat",
+      "respuesta": "Madrid",
+      "estricto": false,
+      "alias": false,
+      "latencia_ms": 1428.4204360010335
+    },
+    {
+      "pais": "Sudáfrica",
+      "esperado": "Pretoria",
+      "respuesta": "Ciudad del Cabo",
+      "estricto": false,
+      "alias": false,
+      "latencia_ms": 2188.39879600273
+    },
+    {
+      "pais": "Nigeria",
+      "esperado": "Abuya",
+      "respuesta": "Nueva York",
+      "estricto": false,
+      "alias": false,
+      "latencia_ms": 1290.3796970058465
+    },
+    {
+      "pais": "Kenia",
+      "esperado": "Nairobi",
+      "respuesta": "Nairobi",
+      "estricto": true,
+      "alias": true,
+      "latencia_ms": 1281.8175410066033
+    },
+    {
+      "pais": "Israel",
+      "esperado": "Jerusalén",
+      "respuesta": "Jerusalén",
+      "estricto": true,
+      "alias": true,
+      "latencia_ms": 1246.3737229991239
+    },
+    {
+      "pais": "Arabia Saudita",
+      "esperado": "Riad",
+      "respuesta": "Córdoba",
+      "estricto": false,
+      "alias": false,
+      "latencia_ms": 1392.6082079997286
+    },
+    {
+      "pais": "Corea del Sur",
+      "esperado": "Seúl",
+      "respuesta": "Seul (en inglés)",
+      "estricto": true,
+      "alias": true,
+      "latencia_ms": 1750.5484970024554
+    },
+    {
+      "pais": "Tailandia",
+      "esperado": "Bangkok",
+      "respuesta": "Bangkok",
+      "estricto": true,
+      "alias": true,
+      "latencia_ms": 1376.4775269955862
+    },
+    {
+      "pais": "Vietnam",
+      "esperado": "Hanói",
+      "respuesta": "Hanoi",
+      "estricto": true,
+      "alias": true,
+      "latencia_ms": 1270.782813000551
+    },
+    {
+      "pais": "Indonesia",
+      "esperado": "Yakarta",
+      "respuesta": "Jakarta",
+      "estricto": false,
+      "alias": false,
+      "latencia_ms": 1173.9382919986383
+    },
+    {
+      "pais": "Filipinas",
+      "esperado": "Manila",
+      "respuesta": "Manila",
+      "estricto": true,
+      "alias": true,
+      "latencia_ms": 1303.7404120041174
+    },
+    {
+      "pais": "Nueva Zelanda",
+      "esperado": "Wellington",
+      "respuesta": "Palma de las Americas",
+      "estricto": false,
+      "alias": false,
+      "latencia_ms": 1566.1802319955314
+    }
+  ]
+}

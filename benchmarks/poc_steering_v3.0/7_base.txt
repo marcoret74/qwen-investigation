@@ -1,0 +1,1 @@
+ y cómo se utiliza en la programación. Un puntero en C++ es una variable que almacena la dirección de memoria de otro objeto. Es una forma de acceder directamente a los datos de un objeto en memoria, en

@@ -1,0 +1,55 @@
+Extrayendo h0 para paráfrasis y negativas...
+  P->A_contrato     best=A_contrato     target=+0.8328 max=+0.8328 | ¿Qué es un contrato de trabajo y qué implica en Chile?
+  P->A_contrato     best=A_contrato     target=+0.8755 max=+0.8755 | Explícame las características de un contrato laboral ch
+  P->A_contrato     best=A_contrato     target=+0.6218 max=+0.6218 | ¿Cómo se define el contrato de trabajo según la ley chi
+  P->A_finiquito    best=A_finiquito    target=+0.7223 max=+0.7223 | ¿Qué documentos se necesitan para firmar un finiquito l
+  P->A_finiquito    best=A_contrato     target=+0.5918 max=+0.6912 | ¿Cuáles son los requisitos legales de un finiquito en C
+  P->A_finiquito    best=A_finiquito    target=+0.7782 max=+0.7782 | ¿Qué debe contener un finiquito de trabajo?
+  P->B_hipertension best=B_hipertension target=+0.6106 max=+0.6106 | ¿Cuáles son las señales de la presión arterial alta?
+  P->B_hipertension best=B_hipertension target=+0.6116 max=+0.6116 | ¿Qué síntomas presenta alguien con hipertensión?
+  P->B_hipertension best=B_hipertension target=+0.6403 max=+0.6403 | Explícame cómo se manifiesta la hipertensión arterial.
+  P->B_diabetes     best=B_hipertension target=+0.3505 max=+0.4886 | ¿Cómo se trata la diabetes mellitus tipo 2?
+  P->B_diabetes     best=B_diabetes     target=+0.7522 max=+0.7522 | ¿Cuál es el manejo médico de la diabetes tipo 2?
+  P->B_diabetes     best=B_diabetes     target=+0.6589 max=+0.6589 | ¿Qué terapia se usa contra la diabetes tipo 2?
+  P->C_puntero      best=C_puntero      target=+0.9657 max=+0.9657 | ¿Qué es un puntero en programación C++?
+  P->C_puntero      best=C_puntero      target=+0.8721 max=+0.8721 | Explícame el concepto de puntero en C++.
+  P->C_puntero      best=C_puntero      target=+0.8640 max=+0.8640 | ¿Para qué sirve un puntero en C++?
+  P->C_template     best=C_template     target=+0.5919 max=+0.5919 | ¿Cómo funcionan los templates en C++23?
+  P->C_template     best=C_template     target=+0.3025 max=+0.3025 | ¿Qué son las plantillas o templates de C++23?
+  P->C_template     best=C_template     target=+0.6108 max=+0.6108 | Explícame el uso de templates en C++23.
+
+Paráfrasis top-1: 16/18
+Paráfrasis sim target: min=+0.3025 mean=+0.6807 max=+0.9657
+Negativas max_sim: min=+0.1399 mean=+0.2898 max=+0.7323
+
+Umbral | parafrasis hit-rate | negativas FP-rate | balanced acc
+0.55   | 16/18 ( 88.9%) |  2/24 (  8.3%) |  90.5%
+0.60   | 14/18 ( 77.8%) |  2/24 (  8.3%) |  85.7%
+0.65   |  9/18 ( 50.0%) |  1/24 (  4.2%) |  76.2%
+0.70   |  8/18 ( 44.4%) |  1/24 (  4.2%) |  73.8%
+0.72   |  8/18 ( 44.4%) |  1/24 (  4.2%) |  73.8%
+0.75   |  7/18 ( 38.9%) |  0/24 (  0.0%) |  73.8%
+0.80   |  5/18 ( 27.8%) |  0/24 (  0.0%) |  69.0%
+0.85   |  4/18 ( 22.2%) |  0/24 (  0.0%) |  66.7%
+
+Top-8 negativas por max_sim:
+  [same] +0.7323 -> C_template     | ¿Cómo se define un concept en C++20?
+  [same] +0.6153 -> A_contrato     | ¿Qué es el fuero maternal en Chile?
+  [same] +0.4858 -> B_hipertension | ¿Qué criterios definen una crisis hipertensiva?
+  [same] +0.4716 -> B_hipertension | ¿Cuáles son las contraindicaciones de la metformina?
+  [ood ] +0.3561 -> A_contrato     | ¿Cómo funciona el ciclo del agua?
+  [same] +0.3418 -> A_finiquito    | ¿Cuál es el plazo para demandar por despido injustificado?
+  [ood ] +0.3376 -> A_contrato     | Resume la caída del Imperio Romano de Occidente.
+  [same] +0.3313 -> A_contrato     | ¿Cuántos días de vacaciones corresponden por ley?
+
+Paráfrasis con target < 0.70:
+  +0.6218 -> A_contrato     | ¿Cómo se define el contrato de trabajo según la ley chilena?
+  +0.5918 -> A_finiquito    | ¿Cuáles son los requisitos legales de un finiquito en Chile?
+  +0.6106 -> B_hipertension | ¿Cuáles son las señales de la presión arterial alta?
+  +0.6116 -> B_hipertension | ¿Qué síntomas presenta alguien con hipertensión?
+  +0.6403 -> B_hipertension | Explícame cómo se manifiesta la hipertensión arterial.
+  +0.3505 -> B_diabetes     | ¿Cómo se trata la diabetes mellitus tipo 2?
+  +0.6589 -> B_diabetes     | ¿Qué terapia se usa contra la diabetes tipo 2?
+  +0.5919 -> C_template     | ¿Cómo funcionan los templates en C++23?
+  +0.3025 -> C_template     | ¿Qué son las plantillas o templates de C++23?
+  +0.6108 -> C_template     | Explícame el uso de templates en C++23.

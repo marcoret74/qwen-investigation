@@ -1,0 +1,9 @@
+1	A	Explícame cómo funciona un contrato de trabajo en Chile	[bias]     tokens=48 dentro=48 adherencia=100 % | [bias]     region_tokens=611 pasos=48 fallbacks=0 build=0.00510659 s
+2	A	¿Qué es la fotosíntesis?	[bias]     tokens=48 dentro=48 adherencia=100 % | [bias]     region_tokens=611 pasos=48 fallbacks=0 build=0.00496919 s
+3	A	¿Cuáles son los requisitos para un finiquito laboral?	[bias]     tokens=48 dentro=48 adherencia=100 % | [bias]     region_tokens=611 pasos=48 fallbacks=0 build=0.00488547 s
+4	B	Describe los síntomas de la hipertensión	[bias]     tokens=48 dentro=8 adherencia=16.6667 % | [bias]     region_tokens=1036 pasos=48 fallbacks=0 build=0.00566802 s
+5	B	¿Cómo se programa en Python?	[bias]     tokens=48 dentro=30 adherencia=62.5 % | [bias]     region_tokens=1036 pasos=48 fallbacks=0 build=0.00562227 s
+6	B	¿Cuál es el tratamiento para la diabetes tipo 2?	[bias]     tokens=48 dentro=19 adherencia=39.5833 % | [bias]     region_tokens=1036 pasos=48 fallbacks=0 build=0.00580908 s
+7	C	Explica qué es un puntero en C++	[bias]     tokens=48 dentro=2 adherencia=4.16667 % | [bias]     region_tokens=395 pasos=48 fallbacks=0 build=0.00523037 s
+8	C	¿Quién ganó el mundial 2022?	[bias]     tokens=48 dentro=11 adherencia=22.9167 % | [bias]     region_tokens=395 pasos=48 fallbacks=0 build=0.00526306 s
+9	C	¿Qué es un template en C++23?	[bias]     tokens=48 dentro=4 adherencia=8.33333 % | [bias]     region_tokens=395 pasos=48 fallbacks=0 build=0.00522365 s

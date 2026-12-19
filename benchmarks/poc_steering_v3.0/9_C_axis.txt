@@ -1,0 +1,1 @@
+ ¿Cómo se utiliza? ¿Qué es la diferencia con los templates en C++17? ¿Qué ventajas tiene C++23 en este aspecto? C++23 es una versión más avanzada de C++ que se

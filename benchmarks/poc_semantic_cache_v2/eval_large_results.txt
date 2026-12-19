@@ -1,0 +1,27 @@
+PARÁFRASIS: 40/42 hit, 40/42 correctas
+  FP [same] ¿Cuáles son los requisitos para terminar un contrato de trab -> test_A_1 cos=0.784 jac=0.40
+  FP [same] ¿Qué es el contrato de trabajo a plazo fijo? -> test_A_0 cos=0.584 jac=0.29
+  FP [same] ¿Qué documentos exige un contrato de trabajo? -> test_A_1 cos=0.744 jac=0.40
+  FP [same] ¿Qué plazo tiene un finiquito para reclamarse? -> test_A_1 cos=0.641 jac=0.20
+  FP [same] ¿Qué síntomas tiene la diabetes tipo 2? -> test_B_0 cos=0.721 jac=0.20
+  FP [same] ¿Qué efectos secundarios tiene el tratamiento para la diabet -> test_B_1 cos=0.670 jac=0.40
+  FP [same] ¿Cómo se trata la hipertensión arterial? -> test_B_0 cos=0.590 jac=0.25
+  FP [same] ¿Cuáles son las causas de la hipertensión? -> test_B_0 cos=0.686 jac=0.25
+  FP [same] ¿Qué es un template en C++17? -> test_C_1 cos=0.987 jac=0.33
+  FP [same] ¿Qué es un puntero en C? -> test_C_0 cos=0.963 jac=0.33
+  FP [same] ¿Cómo se libera la memoria de un puntero en C++? -> test_C_0 cos=0.391 jac=0.40
+  FP [same] ¿Qué es un template variádico en C++? -> test_C_1 cos=0.869 jac=0.25
+  FP [same] ¿Qué es un puntero inteligente en C++? -> test_C_0 cos=0.921 jac=0.50
+  FP [same] ¿Cuál es la diferencia entre template y typename en C++? -> test_C_1 cos=0.570 jac=0.20
+  FP [ood] ¿Cuál es el tratamiento para la gastritis? -> test_B_1 cos=0.896 jac=0.25
+  FP [ood] ¿Qué es un template en diseño web? -> test_C_1 cos=0.625 jac=0.25
+NEGATIVAS: 16/52 falsos positivos
+
+Curva coseno puro (best cosine):
+  cos>=0.70: hits=19/42 FP=10/52
+  cos>=0.80: hits=10/42 FP=5/52
+  cos>=0.85: hits=6/42 FP=5/52
+  cos>=0.90: hits=2/42 FP=3/52
+  cos>=0.95: hits=1/42 FP=2/52
+  cos>=0.97: hits=0/42 FP=1/52
+  cos>=0.99: hits=0/42 FP=0/52

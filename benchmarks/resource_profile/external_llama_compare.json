@@ -1,0 +1,106 @@
+{
+  "prompt": "Explícame cómo funciona un contrato de trabajo en Chile",
+  "n": 64,
+  "ctx": 256,
+  "threads": 8,
+  "qwen_geometric": {
+    "rounds": [
+      {
+        "ms_total": 7196.610621002037,
+        "prefill_ms": 1282.58,
+        "decode_ms_tok": 76.6884,
+        "tok_s": 10.3382,
+        "text": "En Chile, un contrato de trabajo es un acuerdo formal entre un trabajador y un empleador que establece las condiciones l"
+      },
+      {
+        "ms_total": 7225.831235002261,
+        "prefill_ms": 1228.23,
+        "decode_ms_tok": 77.7791,
+        "tok_s": 10.3124,
+        "text": "En Chile, un contrato de trabajo es un acuerdo formal entre un trabajador y un empleador que establece las condiciones l"
+      },
+      {
+        "ms_total": 7058.0508100028965,
+        "prefill_ms": 1171.63,
+        "decode_ms_tok": 75.41,
+        "tok_s": 10.6705,
+        "text": "En Chile, un contrato de trabajo es un acuerdo formal entre un trabajador y un empleador que establece las condiciones l"
+      }
+    ],
+    "vmhwm_mb": 992.578125
+  },
+  "llama_server": {
+    "rounds": [
+      {
+        "ms_total": 5651.164401999267,
+        "timings": {
+          "cache_n": 39,
+          "prompt_n": 1,
+          "prompt_ms": 69.283,
+          "prompt_per_token_ms": 69.283,
+          "prompt_per_second": 14.433555128963814,
+          "predicted_n": 64,
+          "predicted_ms": 5571.383,
+          "predicted_per_token_ms": 87.052859375,
+          "predicted_per_second": 11.487273447185377
+        },
+        "usage": {
+          "completion_tokens": 64,
+          "prompt_tokens": 40,
+          "total_tokens": 104,
+          "prompt_tokens_details": {
+            "cached_tokens": 39
+          }
+        },
+        "text": "En Chile, un contrato de trabajo se refiere a un acuerdo formal entre un trabajador y un empleador, que establece las co"
+      },
+      {
+        "ms_total": 6140.220362001855,
+        "timings": {
+          "cache_n": 39,
+          "prompt_n": 1,
+          "prompt_ms": 71.184,
+          "prompt_per_token_ms": 71.184,
+          "prompt_per_second": 14.048100696785795,
+          "predicted_n": 64,
+          "predicted_ms": 6060.333,
+          "predicted_per_token_ms": 94.692703125,
+          "predicted_per_second": 10.56047580223727
+        },
+        "usage": {
+          "completion_tokens": 64,
+          "prompt_tokens": 40,
+          "total_tokens": 104,
+          "prompt_tokens_details": {
+            "cached_tokens": 39
+          }
+        },
+        "text": "En Chile, un contrato de trabajo se refiere a un acuerdo formal entre un trabajador y un empleador, que establece las co"
+      },
+      {
+        "ms_total": 6289.206520996231,
+        "timings": {
+          "cache_n": 39,
+          "prompt_n": 1,
+          "prompt_ms": 327.199,
+          "prompt_per_token_ms": 327.199,
+          "prompt_per_second": 3.0562440594256093,
+          "predicted_n": 64,
+          "predicted_ms": 5952.585,
+          "predicted_per_token_ms": 93.009140625,
+          "predicted_per_second": 10.75163143407444
+        },
+        "usage": {
+          "completion_tokens": 64,
+          "prompt_tokens": 40,
+          "total_tokens": 104,
+          "prompt_tokens_details": {
+            "cached_tokens": 39
+          }
+        },
+        "text": "En Chile, un contrato de trabajo se refiere a un acuerdo formal entre un trabajador y un empleador, que establece las co"
+      }
+    ],
+    "vmhwm_mb": 1736.67578125
+  }
+}

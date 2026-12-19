@@ -1,0 +1,28 @@
+  Modelo: qwen2.5-1.5b-instruct
+  Hidden dim: 1536
+  Layers: 28
+  Heads (Q): 12
+  Heads (KV): 2 (GQA)
+  Head dim: 128
+  FFN dim: 8960
+  Vocab: 151936
+  Cargando 339 tensores...
+  RAM usada (datos cuantizados): 875.955 MB
+  Tensores cargados: 339
+  Tokenizer: 151936 tokens
+  Merges: 151387
+  BOS token ID: 151643
+  EOS token ID: 151645
+
+[modelo]  /home/marco/source/repos/qwen-quant-lab/models/qwen15-Q3_K_M.gguf
+[ppl]     PPL_base=1.54773
+[carga]   1.50863 s
+[ram]     875.955 MB
+[modo]    chat
+[ctx]     2048 tokens
+[prefill] 3429.41 ms
+[decode]  122.752 ms/token
+[attn]    18.8025 ms/tok
+[ffn]     85.3039 ms/tok
+[logits]  13.7967 ms/tok
+[total]   64 tokens en 11.2856 s (5.67097 tok/s)

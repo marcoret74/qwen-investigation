@@ -1,0 +1,51 @@
+ 1/50 Chile           -> Santiago                            OK 13223ms
+ 2/50 Argentina       -> Buenos Aires<|im_end                OK 3567ms
+ 3/50 Brasil          -> Brasilia<|im_end|                   OK 3260ms
+ 4/50 Perú            -> Lima                                OK 3485ms
+ 5/50 Colombia        -> Bogotá<|im_end                      OK 3516ms
+ 6/50 Uruguay         -> Montevideo<|im_end|                 OK 3475ms
+ 7/50 Paraguay        -> Asunción<|im_end|                   OK 3661ms
+ 8/50 Bolivia         -> La Paz                              OK 3561ms
+ 9/50 Ecuador         -> Quito                               OK 3454ms
+10/50 Venezuela       -> Caracas                             OK 3437ms
+11/50 México          -> Ciudad de México<|im_end            OK 3517ms
+12/50 España          -> Madrid                              OK 3429ms
+13/50 Francia         -> París                               OK 3582ms
+14/50 Italia          -> Roma                                OK 3459ms
+15/50 Alemania        -> Berlín<|im_end|                     OK 3623ms
+16/50 Portugal        -> Lisboa<|im_end|                     OK 3459ms
+17/50 Reino Unido     -> Londres<|im_end|                    OK 3611ms
+18/50 Rusia           -> Moscú<|im_end|                      OK 3580ms
+19/50 Japón           -> Tokio                               OK 3535ms
+20/50 China           -> Pekín<|im_end|                      OK 3420ms
+21/50 India           -> Delhi                               alias 3443ms
+22/50 Egipto          -> Cairo                               alias 3799ms
+23/50 Australia       -> Canberra                            OK 3467ms
+24/50 Canadá          -> Ottawa<|im_end|                     OK 3582ms
+25/50 Estados Unidos  -> Washington, D.C.|<|im               OK 3707ms
+26/50 Grecia          -> Atenas<|im_end|                     OK 3581ms
+27/50 Polonia         -> Warszawa<|im_end|                   X 3524ms
+28/50 Suecia          -> Estocolmo<|im_end|                  OK 3669ms
+29/50 Noruega         -> Oslo                                OK 3601ms
+30/50 Suiza           -> Bern                                alias 3703ms
+31/50 Países Bajos    -> Amsterdam                           OK 3769ms
+32/50 Bélgica         -> Bruselas<|im_end|                   OK 3702ms
+33/50 Austria         -> Vienna                              X 3633ms
+34/50 Irlanda         -> Dublin                              OK 3578ms
+35/50 Dinamarca       -> Copenhague<|im_end|                 OK 3592ms
+36/50 Finlandia       -> Helsinki                            OK 3586ms
+37/50 Islandia        -> Reykjavik<|im_end                   X 3784ms
+38/50 Turquía         -> Istanbul                            X 3774ms
+39/50 Marruecos       -> Rabat<|im_end|                      OK 3641ms
+40/50 Sudáfrica       -> Pretoria<|im_end|                   OK 3664ms
+41/50 Nigeria         -> Abuja                               X 3485ms
+42/50 Kenia           -> Nairobi                             OK 3565ms
+43/50 Israel          -> Jerusalén<|im_end|                  OK 3476ms
+44/50 Arabia Saudita  -> Riad                                OK 3620ms
+45/50 Corea del Sur   -> Seúl<|im_end|                       OK 3678ms
+46/50 Tailandia       -> Bangkok                             OK 3676ms
+47/50 Vietnam         -> Hanoi                               OK 3508ms
+48/50 Indonesia       -> Jakarta                             X 3477ms
+49/50 Filipinas       -> Manila                              OK 3608ms
+50/50 Nueva Zelanda   -> Wellington                          OK 3761ms
+RESULT qwen7b affine: estricta 41/50 alias 44/50 total 188.7s p50 3582ms

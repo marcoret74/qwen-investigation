@@ -1,0 +1,19 @@
+  Modelo: qwen2.5-1.5b-instruct
+  Hidden dim: 1536
+  Layers: 28
+  Heads (Q): 12
+  Heads (KV): 2 (GQA)
+  Head dim: 128
+  FFN dim: 8960
+  Vocab: 151936
+  Cargando 339 tensores...
+  RAM usada (datos cuantizados): 1059.89 MB
+  Tensores cargados: 339
+  Tokenizer: 151936 tokens
+  Merges: 151387
+  BOS token ID: 151643
+  EOS token ID: 151645
+[bias]     dominio=C (Tecnico - Programacion C++23) modo=SOFT_BIAS lambda=3 score=3d control=none
+[bias]     region_tokens=7597 (5.00013%) neutral_tokens=320 pasos=48 fallbacks=0 build=0.152251 s
+[bias]     tokens=48 dentro=6 adherencia_raw=12.5 contenido=30 dentro_contenido=6 adherencia_contenido=20 %
+[bias]     flip_rate=10.4167 % PPL_base=2.65746

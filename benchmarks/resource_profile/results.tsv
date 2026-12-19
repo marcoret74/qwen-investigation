@@ -1,0 +1,10 @@
+round	model	rc	max_rss_mb	decode_ms_tok	tok_s	ppl	attn_ms	ffn_ms	logits_ms	ram_model_mb	load_s	prefill_ms	wall	out_head
+1	Q4_K_M	0	1217.34765625	94.02	8.23747	1.54602	15.0446	62.6761	11.9168	1059.89	0.916921	1752.1	0:08.99	En Chile, un contrato de trabajo se refiere a un acuerdo formal entre un trabajador y un empleador para establecer las c
+1	Q3_K_M	0	1033.19921875	143.232	5.3215	1.54773	22.2567	100.638	15.6929	875.955	1.54634	2859.86	0:13.91	Un contrato de trabajo en Chile es un acuerdo legal entre un trabajador y un empleador que establece las condiciones de 
+1	Q2_K	0	868.92578125	277.043	2.50417	2.03969	35.4354	221.504	15.3686	712.328	1.61768	7826.58	0:27.56	Como Qwen, un asistente, no puedo producir contenido sobre temas políticos. En lugar de eso, puedo decir que en Chile, e
+2	Q2_K	0	869.67578125	247.918	2.73278	2.03969	32.8771	196.519	14.0183	712.328	0.679892	7552.65	0:24.42	Como Qwen, un asistente, no puedo producir contenido sobre temas políticos. En lugar de eso, puedo decir que en Chile, e
+2	Q3_K_M	0	1033.0390625	112.369	6.17092	1.54773	17.4419	77.7778	12.7425	875.955	1.44854	3179.63	0:12.18	Un contrato de trabajo en Chile es un acuerdo legal entre un trabajador y un empleador que establece las condiciones de 
+2	Q4_K_M	0	1217.2734375	136.393	5.88353	1.54602	23.2273	90.36	17.8102	1059.89	1.01288	2148.7	0:12.30	En Chile, un contrato de trabajo se refiere a un acuerdo formal entre un trabajador y un empleador para establecer las c
+3	Q4_K_M	0	1217.109375	144.914	5.14342	1.54602	25.5855	96.7155	17.391	1059.89	1.05145	3168.59	0:13.88	En Chile, un contrato de trabajo se refiere a un acuerdo formal entre un trabajador y un empleador para establecer las c
+3	Q3_K_M	0	1033.12109375	122.752	5.67097	1.54773	18.8025	85.3039	13.7967	875.955	1.50863	3429.41	0:13.16	Un contrato de trabajo en Chile es un acuerdo legal entre un trabajador y un empleador que establece las condiciones de 
+3	Q2_K	0	869.44921875	208.284	3.19069	2.03969	26.6654	164.833	12.7011	712.328	1.17976	6728.2	0:21.54	Como Qwen, un asistente, no puedo producir contenido sobre temas políticos. En lugar de eso, puedo decir que en Chile, e

@@ -1,0 +1,1 @@
+ y cómo se utiliza en la programación. Un puntero en C++ es una estructura de datos que se utiliza para referirse a un bloque de memoria en la memoria RAM. Un puntero es una dirección de memoria que se utiliza

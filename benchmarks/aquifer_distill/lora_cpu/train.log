@@ -1,0 +1,31 @@
+cargando artefacto 0.5B a float32...
+pesos cargados en 2.7s  tensores=290
+LoRA params: 829440 rank 2
+muestras: 50
+holdout inicial loss=1.6659 (10 muestras)
+ep1 1/40 loss=1.3294 elapsed=0.7s
+ep1 2/40 loss=1.1528 elapsed=1.5s
+ep1 3/40 loss=1.1367 elapsed=2.2s
+ep1 10/40 loss=0.1062 elapsed=7.4s
+ep1 20/40 loss=0.7773 elapsed=16.8s
+ep1 30/40 loss=0.2124 elapsed=27.2s
+ep1 40/40 loss=0.2911 elapsed=36.6s
+EPOCH 1: loss medio 0.6337 tiempo 36.6s
+ep2 1/40 loss=0.4838 elapsed=0.9s
+ep2 2/40 loss=0.1184 elapsed=1.9s
+ep2 3/40 loss=0.1404 elapsed=3.0s
+ep2 10/40 loss=0.0209 elapsed=10.3s
+ep2 20/40 loss=0.2292 elapsed=20.5s
+ep2 30/40 loss=0.1285 elapsed=30.9s
+ep2 40/40 loss=0.0361 elapsed=44.6s
+EPOCH 2: loss medio 0.2621 tiempo 44.6s
+ep3 1/40 loss=0.3274 elapsed=0.9s
+ep3 2/40 loss=0.0422 elapsed=1.8s
+ep3 3/40 loss=0.0068 elapsed=2.7s
+ep3 10/40 loss=0.0059 elapsed=9.4s
+ep3 20/40 loss=0.0100 elapsed=18.9s
+ep3 30/40 loss=0.0069 elapsed=28.3s
+ep3 40/40 loss=0.0043 elapsed=38.9s
+EPOCH 3: loss medio 0.1002 tiempo 38.9s
+TOTAL 120.1s  holdout final loss=0.5426
+guardado adapter

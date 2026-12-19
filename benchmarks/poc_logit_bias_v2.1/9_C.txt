@@ -1,0 +1,1 @@
+ ¿Cómo se utiliza y qué ventajas tiene? Un template en C++23 es una herramienta que permite la definición y reutilización de funciones y clases con parámetros arbitrarios. Es decir, se puede definir

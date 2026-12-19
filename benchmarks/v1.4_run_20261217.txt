@@ -1,0 +1,78 @@
+╔════════════════════════════════════════════════════════════╗
+║  SEMANTIC GEOMETRY v1.4 - Mapa de regimenes del prefetch   ║
+╚════════════════════════════════════════════════════════════╝
+
+[0] Calibracion de kernels (us/token, aprox):
+  sin computo (memory-bound): 0.000 us
+  ligero (matvec 4x64): 0.167 us
+  pesado (matvec 16x128): 1.283 us
+
+══════════════════════════════════════════════════════════════
+ARENA: 4096 subcubos = 16 MB  (train=160000 tokens)
+  Acierto Vidente topk (test): 80.56%
+  -- Carga: sin computo (memory-bound)  (checksum identico: SI)
+     SIN prefetch             med=   1993 us  min=   1898 us  vs base=   0.00%
+     Vidente d1 64L           med=   2172 us  min=   2009 us  vs base=  -8.98%
+     Vidente d1 8L            med=   1970 us  min=   1927 us  vs base=   1.15%
+     Vidente d2 64L           med=   2131 us  min=   2019 us  vs base=  -6.92%
+     CONTROL aleatorio 64L    med=   2231 us  min=   2206 us  vs base= -11.94%
+  -- Carga: ligero (matvec 4x64)  (checksum identico: SI)
+     SIN prefetch             med=   2217 us  min=   2178 us  vs base=   0.00%
+     Vidente d1 64L           med=   2264 us  min=   2242 us  vs base=  -2.12%
+     Vidente d1 8L            med=   2174 us  min=   2150 us  vs base=   1.94%
+     Vidente d2 64L           med=   2405 us  min=   2281 us  vs base=  -8.48%
+     CONTROL aleatorio 64L    med=   2528 us  min=   2503 us  vs base= -14.03%
+  -- Carga: pesado (matvec 16x128)  (checksum identico: SI)
+     SIN prefetch             med=   4438 us  min=   4389 us  vs base=   0.00%
+     Vidente d1 64L           med=   4520 us  min=   4473 us  vs base=  -1.85%
+     Vidente d1 8L            med=   4416 us  min=   4317 us  vs base=   0.50%
+     Vidente d2 64L           med=   4614 us  min=   4471 us  vs base=  -3.97%
+     CONTROL aleatorio 64L    med=   4726 us  min=   4663 us  vs base=  -6.49%
+
+══════════════════════════════════════════════════════════════
+ARENA: 16384 subcubos = 64 MB  (train=327680 tokens)
+  Acierto Vidente topk (test): 80.30%
+  -- Carga: sin computo (memory-bound)  (checksum identico: SI)
+     SIN prefetch             med=   1965 us  min=   1945 us  vs base=   0.00%
+     Vidente d1 64L           med=   2171 us  min=   2094 us  vs base= -10.48%
+     Vidente d1 8L            med=   2059 us  min=   1989 us  vs base=  -4.78%
+     Vidente d2 64L           med=   2342 us  min=   2172 us  vs base= -19.19%
+     CONTROL aleatorio 64L    med=   2377 us  min=   2325 us  vs base= -20.97%
+  -- Carga: ligero (matvec 4x64)  (checksum identico: SI)
+     SIN prefetch             med=   2304 us  min=   2270 us  vs base=   0.00%
+     Vidente d1 64L           med=   2376 us  min=   2363 us  vs base=  -3.12%
+     Vidente d1 8L            med=   2228 us  min=   2207 us  vs base=   3.30%
+     Vidente d2 64L           med=   2562 us  min=   2458 us  vs base= -11.20%
+     CONTROL aleatorio 64L    med=   2684 us  min=   2653 us  vs base= -16.49%
+  -- Carga: pesado (matvec 16x128)  (checksum identico: SI)
+     SIN prefetch             med=   4504 us  min=   4378 us  vs base=   0.00%
+     Vidente d1 64L           med=   4668 us  min=   4505 us  vs base=  -3.64%
+     Vidente d1 8L            med=   4413 us  min=   4329 us  vs base=   2.02%
+     Vidente d2 64L           med=   4775 us  min=   4560 us  vs base=  -6.02%
+     CONTROL aleatorio 64L    med=   4878 us  min=   4795 us  vs base=  -8.30%
+
+══════════════════════════════════════════════════════════════
+ARENA: 65536 subcubos = 256 MB  (train=1310720 tokens)
+  Acierto Vidente topk (test): 80.34%
+  -- Carga: sin computo (memory-bound)  (checksum identico: SI)
+     SIN prefetch             med=   2534 us  min=   2358 us  vs base=   0.00%
+     Vidente d1 64L           med=   2877 us  min=   2541 us  vs base= -13.54%
+     Vidente d1 8L            med=   2582 us  min=   2420 us  vs base=  -1.89%
+     Vidente d2 64L           med=   2874 us  min=   2713 us  vs base= -13.42%
+     CONTROL aleatorio 64L    med=   2997 us  min=   2914 us  vs base= -18.27%
+  -- Carga: ligero (matvec 4x64)  (checksum identico: SI)
+     SIN prefetch             med=   2665 us  min=   2326 us  vs base=   0.00%
+     Vidente d1 64L           med=   2835 us  min=   2413 us  vs base=  -6.38%
+     Vidente d1 8L            med=   2541 us  min=   2261 us  vs base=   4.65%
+     Vidente d2 64L           med=   2803 us  min=   2703 us  vs base=  -5.18%
+     CONTROL aleatorio 64L    med=   3096 us  min=   2992 us  vs base= -16.17%
+  -- Carga: pesado (matvec 16x128)  (checksum identico: SI)
+     SIN prefetch             med=   4527 us  min=   4482 us  vs base=   0.00%
+     Vidente d1 64L           med=   4725 us  min=   4614 us  vs base=  -4.37%
+     Vidente d1 8L            med=   4527 us  min=   4415 us  vs base=   0.00%
+     Vidente d2 64L           med=   5023 us  min=   4938 us  vs base= -10.96%
+     CONTROL aleatorio 64L    med=   5202 us  min=   5108 us  vs base= -14.91%
+
+╔════════════════════════════════════════════════════════════╗
+║  FIN DEL MAPA DE REGIMENES                                 ║
+╚════════════════════════════════════════════════════════════╝

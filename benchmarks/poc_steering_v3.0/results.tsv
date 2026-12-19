@@ -1,0 +1,27 @@
+1	A	Explícame cómo funciona un contrato de trabajo en Chile	axis	[steer]    steps=48 ood_steps=38 ood_rate=79.1667 % [steer]    confidence: mean=-0.0268406 min=-0.112421 max=0.0741966 [ppl]     PPL_base=1.55271 
+1	A	Explícame cómo funciona un contrato de trabajo en Chile	oracle	[steer]    steps=48 ood_steps=0 ood_rate=0 % [steer]    confidence: mean=0.112743 min=0.0233072 max=0.209895 [ppl]     PPL_base=1.46356 
+1	A	Explícame cómo funciona un contrato de trabajo en Chile	rand	[steer]    steps=48 ood_steps=12 ood_rate=25 % [steer]    confidence: mean=0.00924143 min=-0.0230063 max=0.0438616 [ppl]     PPL_base=1.49914 
+2	A	¿Qué es la fotosíntesis?	axis	[steer]    steps=48 ood_steps=44 ood_rate=91.6667 % [steer]    confidence: mean=-0.0527714 min=-0.110399 max=0.0197879 [ppl]     PPL_base=2.70204 
+2	A	¿Qué es la fotosíntesis?	oracle	[steer]    steps=48 ood_steps=0 ood_rate=0 % [steer]    confidence: mean=0.100163 min=0.0263523 max=0.196147 [ppl]     PPL_base=2.21152 
+2	A	¿Qué es la fotosíntesis?	rand	[steer]    steps=48 ood_steps=18 ood_rate=37.5 % [steer]    confidence: mean=0.0118556 min=-0.0184565 max=0.048489 [ppl]     PPL_base=2.3142 
+3	A	¿Cuáles son los requisitos para un finiquito laboral?	axis	[steer]    steps=48 ood_steps=32 ood_rate=66.6667 % [steer]    confidence: mean=-0.0135101 min=-0.114375 max=0.0716442 [ppl]     PPL_base=2.06295 
+3	A	¿Cuáles son los requisitos para un finiquito laboral?	oracle	[steer]    steps=48 ood_steps=1 ood_rate=2.08333 % [steer]    confidence: mean=0.0898763 min=-0.0133568 max=0.151909 [ppl]     PPL_base=1.89701 
+3	A	¿Cuáles son los requisitos para un finiquito laboral?	rand	[steer]    steps=48 ood_steps=20 ood_rate=41.6667 % [steer]    confidence: mean=0.00290577 min=-0.0214363 max=0.0336565 [ppl]     PPL_base=2.00404 
+4	B	Describe los síntomas de la hipertensión	axis	[steer]    steps=48 ood_steps=40 ood_rate=83.3333 % [steer]    confidence: mean=-0.0364436 min=-0.0996038 max=0.0660135 [ppl]     PPL_base=1.81795 
+4	B	Describe los síntomas de la hipertensión	oracle	[steer]    steps=48 ood_steps=0 ood_rate=0 % [steer]    confidence: mean=0.092647 min=0.0198449 max=0.139137 [ppl]     PPL_base=1.72314 
+4	B	Describe los síntomas de la hipertensión	rand	[steer]    steps=48 ood_steps=2 ood_rate=4.16667 % [steer]    confidence: mean=0.0242751 min=-0.00819522 max=0.0833474 [ppl]     PPL_base=1.73331 
+5	B	¿Cómo se programa en Python?	axis	[steer]    steps=48 ood_steps=43 ood_rate=89.5833 % [steer]    confidence: mean=-0.052024 min=-0.0990051 max=0.0397766 [ppl]     PPL_base=1.63917 
+5	B	¿Cómo se programa en Python?	oracle	[steer]    steps=48 ood_steps=0 ood_rate=0 % [steer]    confidence: mean=0.0901835 min=0.0320413 max=0.137132 [ppl]     PPL_base=2.18729 
+5	B	¿Cómo se programa en Python?	rand	[steer]    steps=48 ood_steps=0 ood_rate=0 % [steer]    confidence: mean=0.0282666 min=0.00336801 max=0.0744922 [ppl]     PPL_base=2.18729 
+6	B	¿Cuál es el tratamiento para la diabetes tipo 2?	axis	[steer]    steps=48 ood_steps=38 ood_rate=79.1667 % [steer]    confidence: mean=-0.0247591 min=-0.0823609 max=0.0307039 [ppl]     PPL_base=2.19672 
+6	B	¿Cuál es el tratamiento para la diabetes tipo 2?	oracle	[steer]    steps=48 ood_steps=5 ood_rate=10.4167 % [steer]    confidence: mean=0.0853101 min=-0.104433 max=0.156811 [ppl]     PPL_base=2.21975 
+6	B	¿Cuál es el tratamiento para la diabetes tipo 2?	rand	[steer]    steps=48 ood_steps=1 ood_rate=2.08333 % [steer]    confidence: mean=0.0359689 min=-0.00256635 max=0.0846851 [ppl]     PPL_base=2.23755 
+7	C	Explica qué es un puntero en C++	axis	[steer]    steps=48 ood_steps=39 ood_rate=81.25 % [steer]    confidence: mean=-0.0283901 min=-0.0828634 max=0.0322356 [ppl]     PPL_base=1.68409 
+7	C	Explica qué es un puntero en C++	oracle	[steer]    steps=48 ood_steps=0 ood_rate=0 % [steer]    confidence: mean=0.123236 min=0.00504349 max=0.18059 [ppl]     PPL_base=1.58893 
+7	C	Explica qué es un puntero en C++	rand	[steer]    steps=48 ood_steps=45 ood_rate=93.75 % [steer]    confidence: mean=-0.0257984 min=-0.0565035 max=0.0178544 [ppl]     PPL_base=1.71801 
+8	C	¿Quién ganó el mundial 2022?	axis	[steer]    steps=48 ood_steps=48 ood_rate=100 % [steer]    confidence: mean=-0.0665453 min=-0.129682 max=-0.0175299 [ppl]     PPL_base=2.49241 
+8	C	¿Quién ganó el mundial 2022?	oracle	[steer]    steps=48 ood_steps=2 ood_rate=4.16667 % [steer]    confidence: mean=0.0617203 min=-0.0258564 max=0.104876 [ppl]     PPL_base=2.33483 
+8	C	¿Quién ganó el mundial 2022?	rand	[steer]    steps=48 ood_steps=39 ood_rate=81.25 % [steer]    confidence: mean=-0.0182342 min=-0.0499907 max=0.0358456 [ppl]     PPL_base=2.41265 
+9	C	¿Qué es un template en C++23?	axis	[steer]    steps=48 ood_steps=47 ood_rate=97.9167 % [steer]    confidence: mean=-0.039104 min=-0.10732 max=0.00303353 [ppl]     PPL_base=2.51443 
+9	C	¿Qué es un template en C++23?	oracle	[steer]    steps=48 ood_steps=0 ood_rate=0 % [steer]    confidence: mean=0.118472 min=0.0492696 max=0.172436 [ppl]     PPL_base=2.051 
+9	C	¿Qué es un template en C++23?	rand	[steer]    steps=48 ood_steps=45 ood_rate=93.75 % [steer]    confidence: mean=-0.0310462 min=-0.0664737 max=0.01237 [ppl]     PPL_base=2.3391 

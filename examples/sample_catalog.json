@@ -1,0 +1,34 @@
+{
+  "domains": {
+    "A": {
+      "label": "Legal Laboral",
+      "prompts": [
+        "¿Cuáles son las causales de despido injustificado según el Código del Trabajo?",
+        "¿Cómo se calcula la indemnización por años de servicio en Chile?"
+      ]
+    },
+    "B": {
+      "label": "Banca y Finanzas",
+      "prompts": [
+        "¿Cómo se calcula la tasa de interés efectiva de un crédito hipotecario?",
+        "¿Qué requisitos se piden para abrir una cuenta corriente empresarial?"
+      ]
+    }
+  },
+  "ood_prompts": [
+    "¿Qué es la fotosíntesis?",
+    "¿Quién ganó el mundial 2022?"
+  ],
+  "cache_entries": [
+    {
+      "id": "A_finiquito",
+      "prompt": "¿Cuáles son los requisitos para un finiquito laboral?",
+      "response": "[VALIDADO LEGAL] El finiquito debe constar por escrito, ser firmado ante ministro de fe y acreditar cotizaciones al día."
+    },
+    {
+      "id": "B_hipoteca",
+      "prompt": "¿Qué documentos necesito para solicitar un crédito hipotecario?",
+      "response": "[VALIDADO BANCA] Cédula de identidad vigente, liquidaciones de sueldo o boletas, certificado de cotizaciones AFP y antecedentes de la propiedad."
+    }
+  ]
+}

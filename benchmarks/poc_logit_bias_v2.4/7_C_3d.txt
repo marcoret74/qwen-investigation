@@ -1,0 +1,1 @@
+ y cómo se utiliza en la programación. Los punteros en C++ son variables que almacenan la dirección de otro valor (variable o función). Los punteros se usan para acceder a variables o funciones de otros

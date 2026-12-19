@@ -1,0 +1,1 @@
+ ¿Es más fácil que en Java? ¿Qué ventajas tiene Python? ¿Qué patrones de diseño se pueden usar en Python? ¿Qué patrones de diseño se pueden usar en Java? ¿Qué patrones de diseño se pueden usar

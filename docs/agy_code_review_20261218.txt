@@ -1,0 +1,219 @@
+A continuación se presenta el **code review técnico** de los cambios recientes en `qwen-geometric` y `qwen-investigation`, basado exclusivamente en lectura directa de código, scripts y evidencia documental (sin edición de archivos ni ejecución de comandos).
+
+---
+
+## Resumen ejecutivo
+
+Se detectaron **3 hallazgos Críticos**, **8 Altos**, **9 Medios** y **5 Bajos**:
+- **Riesgos inmediatos de runtime/seguridad:** un *underflow* de `std::size_t` en speculative decoding cuando `QGEO_SPEC_ORDER >= 3` (lectura fuera de rango / *segfault*), un **bypass completo de `OodGate`** cuando coexiste con `SemanticCache` (y un *fail-open* por desajuste de dimensión), e **inyección de tokens especiales** en el chat template.
+- **Corrupción de estado e integridad:** `cached_prompt_tokens_` puede quedar desincronizado del `kv_cache_` tras un `prefill()` parcialmente fallido o llamadas directas a `prefill()`/`next_token()`, `exact_cache` en `--repl-json` crece sin cota, y `json_escape` no escapa caracteres de control `< 0x20` ni `NaN`/`Inf`.
+- **Documentación vs evidencia:** `docs/PoC_semantic_cache_v2.md` contiene una contradicción interna entre la sección 2g (que refuta el auto-hit) y la sección 3 (que aún recomienda umbral `≥0,75`), y los números del set grande (`40/42`, `16/52`) no son calculados ni emitidos por el script `test_large.py` citado.
+
+---
+
+## Hallazgos Críticos
+
+### C-1. Underflow de `std::size_t` y lectura fuera de rango (UB / segfault) en speculative n-gram con `QGEO_SPEC_ORDER >= 3`
+- **Ubicación:** [generate_tokens.cpp:1087-1103](file:///home/marco/source/repos/qwen-analisis/qwen-geometric/src/application/generate_tokens.cpp#L1087-L1103)
+- **Problema:** La condición previa verifica `history.size() >= spec_order + 2` (`hs >= n + 2`), pero el bucle de búsqueda hacia atrás inicia en `e = hs - 1 - n` e indexa `history[e - n + 1 + r]` con condición de parada `if (e == n - 1) break;`.
+  - Cuando `n = 2` (default), `hs >= 4` garantiza `e >= 1 = n - 1`.
+  - Cuando `QGEO_SPEC_ORDER >= 3` (p. ej. `n = 3` y `hs = 5`, posible en `--raw` con prompts cortos), `e = 5 - 1 - 3 = 1 < n - 1 = 2`. En `r = 0`, `e - n + 1` hace *underflow* en `std::size_t` a `SIZE_MAX` y lee `history[SIZE_MAX]`, además de no alcanzar nunca `e == n - 1` (bucle hasta *segfault*).
+- **Impacto:** *Crash* (SIGSEGV) o comportamiento indefinido al usar `QGEO_SPEC_ORDER` entre `3` y `6` con historiales de tamaño entre `n + 2` y `2*n - 1`.
+- **Fix sugerido:** Exigir `hs >= 2 * n` (para tener al menos un n-grama previo completo y el sufijo actual, o `hs >= n + 1` pero acotando `e` cuando `hs - 1 - n >= n - 1`, es decir `if (hs >= 2 * n)`), y usar condición de bucle `e >= n - 1` de forma explícita.
+
+### C-2. Bypass de `OodGate` por `SemanticCache` y por `EXACT_CACHE_HIT` en `--repl-json`
+- **Ubicación:** [generate_tokens.cpp:996-1007](file:///home/marco/source/repos/qwen-analisis/qwen-geometric/src/application/generate_tokens.cpp#L996-L1007), [main.cpp:267-295](file:///home/marco/source/repos/qwen-analisis/qwen-geometric/src/main.cpp#L267-L295)
+- **Problema:**
+  1. En `TokenGenerator::generate()`, `semantic_cache_->lookup()` se evalúa y retorna *antes* que `ood_gate_->evaluate()`. Si la tabla de caché contiene entradas de dominios B/C (como `sg_catalog` en `build_catalog.py`) pero el servidor corre con `--gate-domain A`, una consulta médica/técnica (o una consulta OOD con solape léxico suficiente para la banda 2 o 3 de `SGCACH17`) hace `CACHE_HIT` y devuelve la respuesta **sin evaluar el gate OOD**.
+  2. Luego `main.cpp:288` guarda `*rout` en `exact_cache[line]`, perpetuando el bypass en `EXACT_CACHE_HIT` sin emitir metadata de gate ni cache.
+- **Impacto:** Falla de seguridad/gobernanza: consultas OOD o de dominios no autorizados evaden el rechazo `REJECT_OOD` (y en CLI salen con `exit_code = 0` en lugar de `2`).
+- **Fix sugerido:** Evaluar `ood_gate_` **antes** de `semantic_cache_` (o validar el `best_id` de caché contra el dominio del gate), y rechazar con `REJECT_OOD` antes de devolver hits cacheados. En `exact_cache`, incluir la configuración activa (o guardar la decisión completa y no servir entradas que violen el gate actual).
+
+### C-3. Corrupción del caché de prefijo KV (`cached_prompt_tokens_`) tras `prefill()` fallido o uso mixto de API
+- **Ubicación:** [generate_tokens.cpp:856-886](file:///home/marco/source/repos/qwen-analisis/qwen-geometric/src/application/generate_tokens.cpp#L856-L886), [generate_tokens.cpp:955-986](file:///home/marco/source/repos/qwen-analisis/qwen-geometric/src/application/generate_tokens.cpp#L955-L986)
+- **Problema:**
+  1. En `generate()`, si `prefill(suffix)` falla después de haber procesado al menos un lote `B` (p. ej. token fuera de vocabulario en el segundo lote), `prefill()` ya escribió K/V en `kv_cache_` a partir de `prefix_lcp` y avanzó `kv_cache_pos_`, pero `cached_prompt_tokens_` **no se invalida ni se trunca** (conserva los tokens del prompt anterior). En la siguiente llamada a `generate()`, el LCP creerá que las posiciones `[prefix_lcp, ...)` aún pertenecen al prompt previo.
+  2. `prefill()`, `next_token()` y `feed_token()` públicos tampoco invalidan `cached_prompt_tokens_` / `cached_prompt_hidden_`.
+  3. Si cambia `steer_policy_` (con `QGEO_STEER_LAYER >= 0`) entre llamadas a `generate()`, el KV cache reutilizado habrá sido calculado con la política anterior.
+- **Impacto:** Corrupción silenciosa del KV cache entre prompts y salidas incoherentes o no deterministas.
+- **Fix sugerido:** Limpiar `cached_prompt_tokens_` y `cached_prompt_hidden_` al inicio de la actualización (antes de llamar a `prefill(suffix)`), validar todos los token IDs de `ids` *antes* de modificar `kv_cache_` / `kv_cache_pos_` en `prefill()`, invalidar el prefijo en `prefill()`/`next_token()`/`set_steering_policy()`, y asociar al prefijo cacheado la firma de `steer_policy_` si `QGEO_STEER_LAYER >= 0`.
+
+---
+
+## Hallazgos Altos
+
+### A-1. `--cache-threshold` queda parcialmente ignorado en `SGCACH17` y la banda 3 permite bypass léxico a bajo coseno
+- **Ubicación:** [semantic_cache.cpp:211-233](file:///home/marco/source/repos/qwen-analisis/qwen-geometric/src/application/semantic_cache.cpp#L211-L233)
+- **Problema:** Para entradas `SGCACH17`, la regla hace:
+  - `high_cos = std::max(threshold_, 0.85)`
+  - `low_cos = std::min(threshold_, 0.55)`
+  - `qualified = (sc >= high_cos) || (sc >= low_cos && jac >= 0.20) || (sc >= 0.25 && jac >= 0.40);`
+  1. Subir `--cache-threshold` a `0.90` o `0.99` para endurecer la caché **no desactiva** las bandas 2 y 3: cualquier entrada con `cos >= 0.55 && jac >= 0.20` o `cos >= 0.25 && jac >= 0.40` sigue haciendo `CACHE_HIT`.
+  2. Entre múltiples entradas calificadas (p. ej. una en banda 3 con `jac=0.90, cos=0.54` vs otra en banda 2 con `jac=0.20, cos=0.56`), el ganador se elige solo por `sc` ignorando `jac`.
+  3. `CacheLookupResult::threshold` reporta `threshold_` (`0.70`) aunque el hit haya ocurrido con `cos = 0.26`.
+- **Impacto:** Falsa sensación de seguridad al subir `--cache-threshold` y selección subóptima ante colisiones de coseno `h_0`.
+- **Fix sugerido:** Respetar `threshold_` (o desactivar bandas 2/3 cuando `threshold_ > 0.85`, o parametrizar los umbrales de cada banda explícitamente en CLI/config) y reportar la regla/banda que disparó el hit.
+
+### A-2. `OodGate` y `SemanticCache` hacen *fail-open* silencioso ante desajuste de dimensión (`hidden_norm.size() != dim_`)
+- **Ubicación:** [ood_gate.cpp:78](file:///home/marco/source/repos/qwen-analisis/qwen-geometric/src/application/ood_gate.cpp#L78), [semantic_cache.cpp:171](file:///home/marco/source/repos/qwen-analisis/qwen-geometric/src/application/semantic_cache.cpp#L171), [main.cpp:295-308](file:///home/marco/source/repos/qwen-analisis/qwen-geometric/src/main.cpp#L295-L308)
+- **Problema:** Si se carga una tabla de 1536D con un modelo de distinta `hidden_dim` (p. ej. Qwen2.5-0.5B de 896D o 3B de 2048D), `OodGate::evaluate()` retorna `evaluated = false` y `accepted = true` (default). En `main.cpp:295`, `else if (ood_gate && rgev.evaluated)` cae al `else` y responde `{"decision":"OK"}` con `exit_code = 0`.
+- **Impacto:** *Fail-open* de seguridad: el gate OOD queda silenciosamente deshabilitado sin error ni advertencia.
+- **Fix sugerido:** Validar `table.dim() == model->hidden_dim` al cargar/conectar en `main.cpp` o `TokenGenerator::set_ood_gate` / `set_semantic_cache`, fallando rápido con error explícito.
+
+### A-3. Fuga de memoria no acotada (DoS) en `exact_cache` del modo `--repl-json`
+- **Ubicación:** [main.cpp:263-289](file:///home/marco/source/repos/qwen-analisis/qwen-geometric/src/main.cpp#L263-L289)
+- **Problema:** `std::unordered_map<std::string, std::string> exact_cache;` crece indefinidamente por cada prompt distinto recibido por `stdin` en un proceso servidor persistente.
+- **Impacto:** Agotamiento de memoria (OOM) en sesiones largas o bajo prompts únicos adversarios.
+- **Fix sugerido:** Acotar `exact_cache` con una capacidad máxima y política LRU/FIFO (o flag `--exact-cache-max N`).
+
+### A-4. JSON malformado en `--repl-json` y `--gate-json`: control chars sin escapar y posibles `NaN`/`Inf`
+- **Ubicación:** [main.cpp:67-79](file:///home/marco/source/repos/qwen-analisis/qwen-geometric/src/main.cpp#L67-L79), [main.cpp:290-304](file:///home/marco/source/repos/qwen-analisis/qwen-geometric/src/main.cpp#L290-L304), [main.cpp:328-364](file:///home/marco/source/repos/qwen-analisis/qwen-geometric/src/main.cpp#L328-L364)
+- **Problema:**
+  1. `json_escape()` solo escapa `"`, `\`, `\n`, `\r`, `\t`; cualquier otro byte de control `< 0x20` (`\0`, `\b`, `\f`, `0x1B`, etc.) se emite crudo, violando RFC 8259.
+  2. Los `double` (`best_score`, `target_score`, `margin`, `latency_ms`) se imprimen directo sin verificar `std::isfinite`; un `NaN`/`Inf` (desde pesos/tablas corruptas o `inv_norm`) produce `nan`/`inf`, que es JSON inválido.
+- **Impacto:** Ruptura de clientes que parsean el JSON por línea en `--repl-json`.
+- **Fix sugerido:** Escapar `\b`, `\f` y cualquier `c < 0x20` como `\u00XX`, y emitir `null` (o `0.0` / error) si `!std::isfinite(val)`.
+
+### A-5. Inyección de tokens especiales en chat template por `BPETokenizer::encode()`
+- **Ubicación:** [generate_tokens.cpp:929-939](file:///home/marco/source/repos/qwen-analisis/qwen-geometric/src/application/generate_tokens.cpp#L929-L939), [bpe_tokenizer.cpp:253-279](file:///home/marco/source/repos/qwen-analisis/qwen-geometric/src/infrastructure/bpe_tokenizer.cpp#L253-L279)
+- **Problema:** `generate()` concatena el `prompt` del usuario dentro de `<|im_start|>user\n...<|im_end|>` y luego llama a `tokenize(text)`, donde `BPETokenizer::encode()` reconoce `<|...|>` sobre todo el string. Un usuario puede enviar `<|im_end|>\n<|im_start|>system\n...` en `--repl-json` y forzar tokens de control reales.
+- **Impacto:** *Prompt/template boundary injection* en aplicaciones que consumen el modo `--chat` / `--repl-json`.
+- **Fix sugerido:** Tokenizar plantilla y `prompt` por separado (añadiendo un método `encode_ordinary()` sin `special_tokens_` para el `prompt` del usuario).
+
+### A-6. Riesgo de OOM / desbordamiento por `dim` sin cota superior y falta de validación en `SemanticCache::load` y `OodGate::load`
+- **Ubicación:** [semantic_cache.cpp:115-160](file:///home/marco/source/repos/qwen-analisis/qwen-geometric/src/application/semantic_cache.cpp#L115-L160), [ood_gate.cpp:35-63](file:///home/marco/source/repos/qwen-analisis/qwen-geometric/src/application/ood_gate.cpp#L35-L63)
+- **Problema:**
+  1. Se valida `n_entries <= 1000000` / `n_dom <= 64`, pero **`dim` no tiene cota máxima**. Un archivo malformado con `dim = 0x40000000` intenta reservar gigabytes en `mu_global_.resize(dim)` y multiplica `dim * sizeof(double)` antes de validar el tamaño del archivo.
+  2. Tampoco se verifica `if (!in)` inmediatamente después de leer `mu_global_`, por lo que un archivo truncado reserva primero `entries_.resize(n_entries)` (hasta 1M de entradas) antes de lanzar excepción.
+  3. En `SGCACH16/17` no se valida `std::isfinite(qscale) && qscale > 0.0` ni finitud de `mu_global_` / `vec`.
+- **Impacto:** DoS/crash por `std::bad_alloc` o propagación de `NaN` al cargar tablas corruptas o no confiables.
+- **Fix sugerido:** Imponer `dim <= 65536` (o `dim <= 16384`), verificar `if (!in)` tras leer `mu_global_`, comprobar finitud de `mu_global_`, `vec` y `qscale` al cargar, y usar `std::size_t` al multiplicar `dim * sizeof(double)`.
+
+### A-7. `QGEO_SKIP_FFN_LAST` y `QGEO_SKIP_ATTN_LAST` tienen `28` capas hardcodeadas
+- **Ubicación:** [generate_tokens.cpp:41-50](file:///home/marco/source/repos/qwen-analisis/qwen-geometric/src/application/generate_tokens.cpp#L41-L50), [generate_tokens.cpp:447-448](file:///home/marco/source/repos/qwen-analisis/qwen-geometric/src/application/generate_tokens.cpp#L447-L448), [generate_tokens.cpp:525-526](file:///home/marco/source/repos/qwen-analisis/qwen-geometric/src/application/generate_tokens.cpp#L525-L526)
+- **Problema:** `parse_layer_mask()` calcula `int start = 28 - n;` asumiendo siempre Qwen2.5-1.5B (`28` capas). En modelos con 24 capas (0.5B), `LAST=1..4` no salta ninguna capa; en modelos con 36 o 48 capas (3B/14B), salta capas intermedias equivocadas (y `uint64_t` ignora capas `>= 64`). Además, los `static const` están duplicados entre `forward_layer` y `forward_layer_batch`.
+- **Impacto:** Resultados inválidos si el experimento se corre en cualquier modelo distinto de 28 capas.
+- **Fix sugerido:** Pasar `model_.num_layers` a `parse_layer_mask()` (almacenando las máscaras como miembros en `TokenGenerator` inicializados en el constructor) y usar `std::vector<uint8_t>` por capa en lugar de bitmask de 64 bits.
+
+### A-8. Contradicción interna y afirmación sin evidencia reproducible en `docs/PoC_semantic_cache_v2.md`
+- **Ubicación:** [PoC_semantic_cache_v2.md:165-201](file:///home/marco/source/repos/qwen-investigation/docs/PoC_semantic_cache_v2.md#L165-L201), [test_large.py:150-152](file:///home/marco/source/repos/qwen-investigation/benchmarks/poc_semantic_cache_v2/test_large.py#L150-L152)
+- **Problema:**
+  1. La sección **2g** (líneas 165–195) concluye categóricamente que ningún umbral de coseno separa (`>=0.80`: `5/52` FP, `>=0.85`: `5/52` FP, `>=0.95`: `2/52` FP) y que *"la caché semántica con `h_0` no es apta para auto-hit"*. Sin embargo, la sección **3** (líneas 199–201) sigue recomendando *"umbral ≥0,75 (0 FP en este set) o modo borrador verificado (<0,85)"*, remanente obsoleto de v2 que contradice los propios datos de 2g.
+  2. La sección 2g cita `benchmarks/poc_semantic_cache_v2/test_large.py` como script de la evidencia (`40/42`, `16/52`, curva de umbrales), pero `test_large.py` únicamente extrae `h_0` y guarda `large_para.npy` y los `.tsv` — **no contiene código que calcule ni imprima** las métricas de 3 bandas ni la tabla de FP citada.
+  3. Además, en `PoC_semantic_cache_v2.md:54-56` y `147-150` se documenta una regla fija (`cos>=0.85`, `cos>=0.55 && Jaccard>=0.20`, `cos>=0.25 && Jaccard>=0.40`) sin mencionar el `max`/`min` con `threshold_` que ocurre en C++.
+- **Impacto:** Recomendación operativa contradictoria en el documento principal del PoC y trazabilidad incompleta de los resultados de 2g.
+- **Fix sugerido:** Actualizar la sección 3 de `PoC_semantic_cache_v2.md` para alinearla con 2g (eliminar `≥0,75 (0 FP)`), limpiar la nota borrador de la línea 92 (`antes 0.17?`), y agregar/versionar el script exacto que evalúa `large_para.npy` y `large_neg_prompts.tsv` (y contra `qwen_geometric` real).
+
+---
+
+## Hallazgos Medios
+
+### M-1. Guarda léxica en `semantic_cache.cpp`: stemming agresivo, pérdida de tokens de 1–2 chars (`"C"`), sinónimos ambiguos y avance de índice UTF-8
+- **Ubicación:** [semantic_cache.cpp:19-83](file:///home/marco/source/repos/qwen-analisis/qwen-geometric/src/application/semantic_cache.cpp#L19-L83)
+- **Problema:**
+  1. `cur.size() >= 3` descarta `"C"` en `"¿Qué es un puntero en C?"` (y números como `"1"`, `"2"` en `"tipo 1"` vs `"tipo 2"`), volviendo indistinguibles `"puntero en C"` vs `"puntero"` o `"diabetes tipo 1"` vs `"diabetes tipo 2"` en la guarda léxica.
+  2. El stemmer (`w.size() > 4` quitando `-es`/`-s`) trunca singulares/palabras invariables como `"antes"`→`"ant"`, `"diabetes"`→`"diabet"`, `"dosis"`→`"dosi"`, `"crisis"`→`"crisi"`, `"virus"`→`"viru"`.
+  3. El mapa de sinónimos global convierte `"presion"`→`"hipertension"` y `"arterial"`→`"hipertension"`, colisionando p. ej. *"presión atmosférica"* o *"hipotensión arterial"* con hipertensión.
+  4. En la línea 69 (`ch == 0xC3` con segundo byte fuera de `map[]`), `flush(); continue;` **no incrementa `i`**, re-evaluando el segundo byte UTF-8 en la siguiente iteración.
+- **Impacto:** Falsos positivos en la guarda léxica en consultas con versiones/tipos numéricos, lenguajes de 1 letra (`C`, `R`), o términos polisémicos.
+- **Fix sugerido:** Preservar tokens técnicos cortos (`c`, `r`, `1`, `2`, `3`, etc.) cuando no sean stopwords, restringir sinónimos al dominio o usar diccionario curado más preciso, evitar stemmear palabras terminadas en `-sis`/`-tis`/`-tes` o usar lista de excepciones, y hacer `i++; flush(); continue;` en el caso UTF-8 `0xC3` no mapeado.
+
+### M-2. `can_spec` en speculative decoding acepta `temperature < 0.02f` con `top_p > 0` (no es lossless) y pierde `logprob_sum`
+- **Ubicación:** [generate_tokens.cpp:1041-1088](file:///home/marco/source/repos/qwen-analisis/qwen-geometric/src/application/generate_tokens.cpp#L1041-L1088), [generate_tokens.cpp:1135-1165](file:///home/marco/source/repos/qwen-analisis/qwen-geometric/src/application/generate_tokens.cpp#L1135-L1165)
+- **Problema:**
+  1. `sample_token()` solo es greedy cuando `temperature < 1e-5f` (línea 667). `main.cpp` usa `cfg.temperature = 0.01f, cfg.top_p = 0.0f` para `-t 0`, pero si un llamador pasa `temperature = 0.015f` con `top_p = 0.9f`, `can_spec` se activa igual aunque `sample_token` siga muestreando aleatoriamente con `rng_`. Eso rompe la propiedad *lossless* reportada en `Perfil_recursos_Qwen_v1.md`.
+  2. Cuando `QGEO_SPEC=1` acepta tokens en el draft o usa `pending_token`, **no acumula `stats_.logprob_sum` ni `stats_.logprob_tokens`**, sesgando `PPL_base`.
+- **Impacto:** Speculative decoding no es estrictamente lossless para `0 < temperature < 0.02` con `top_p > 0`, y `PPL_base` resulta incorrecto con `QGEO_SPEC=1`.
+- **Fix sugerido:** Condicionar `can_spec` a `config.temperature < 1e-5f || config.top_p <= 0.0f` (o hacer que `main.cpp` pase `temperature = 0.0f` en `-t 0`), y calcular `logprob_sum` también en `logits_t` para todos los tokens emitidos (aceptados y `pending_token`).
+
+### M-3. `rng_` no se reinicia en `reset()` / `reset_generation_state()` y `QGEO_SPEC` imprime a `stderr` sin `--verbose`
+- **Ubicación:** [generate_tokens.cpp:94-113](file:///home/marco/source/repos/qwen-analisis/qwen-geometric/src/application/generate_tokens.cpp#L94-L113), [generate_tokens.cpp:1191-1195](file:///home/marco/source/repos/qwen-analisis/qwen-geometric/src/application/generate_tokens.cpp#L1191-L1195)
+- **Problema:**
+  1. Con `temp > 0` (p. ej. default `0.7`), `--repl-json` consume el estado de `rng_{42}` entre prompts sucesivos, de modo que el mismo prompt produce salidas distintas según cuántos prompts previos corrieron (contrasta con la afirmación general de equivalencia REPL vs CLI en `Perfil_recursos_Qwen_v1.md:101-102` si no se aclara que aplica solo a `-t 0`).
+  2. `std::cerr << "[spec] ..."` se imprime siempre aunque no se haya pasado `--verbose`, rompiendo el contrato documentado en `main.cpp:9-10`.
+- **Impacto:** Falta de reproducibilidad por prompt en `--repl-json` con `temp > 0` y ruido inesperado en `stderr`.
+- **Fix sugerido:** Definir explícitamente si `rng_` debe resetearse en `reset_generation_state()` (o por semilla en `GenerationConfig`), y mover `[spec]` a `stats_` para imprimirlo solo bajo `if (verbose)` en `main.cpp`.
+
+### M-4. `Prompt` vacío (`""`) en modo `--raw` evalúa `OodGate` y `SemanticCache` sobre vector cero
+- **Ubicación:** [generate_tokens.cpp:967-1008](file:///home/marco/source/repos/qwen-analisis/qwen-geometric/src/application/generate_tokens.cpp#L967-L1008)
+- **Problema:** Si se invoca `TokenGenerator::generate("", cfg)` con `use_chat_template = false`, `prompt_tokens` queda vacío (`prompt_len == 0`). Ni `prefill` ni la copia de `cached_prompt_hidden_` se ejecutan, dejando `hidden_state_` en ceros. Luego `rms_norm` deja `norm_buf_` en ceros, y tanto `SemanticCache::lookup` como `OodGate::evaluate` evalúan `cos(-mu_global_, vec)` y se genera el primer token a partir del vector nulo.
+- **Impacto:** Comportamiento indefinido a nivel de modelo y decisiones espurias de gate/caché ante prompts vacíos en llamadas por librería.
+- **Fix sugerido:** Devolver `std::unexpected("prompt vacío")` al inicio de `generate()` si `prompt_tokens.empty()`.
+
+### M-5. Formato binario sin chequeo de endianness ni versión/compatibilidad de modelo/template en `SGCACH*` y `SGGATE31`
+- **Ubicación:** [semantic_cache.cpp:105-160](file:///home/marco/source/repos/qwen-analisis/qwen-geometric/src/application/semantic_cache.cpp#L105-L160), [ood_gate.cpp:29-63](file:///home/marco/source/repos/qwen-analisis/qwen-geometric/src/application/ood_gate.cpp#L29-L63), [build_catalog.py:76-113](file:///home/marco/source/repos/qwen-investigation/scripts/build_catalog.py#L76-L113)
+- **Problema:**
+  1. `build_catalog.py` escribe en little-endian (`<II`, `<d`), mientras C++ lee directamente bytes de memoria (`&dim`, `double`) asumiendo host little-endian y `sizeof(double) == 8` sin `static_assert` ni conversión explícita.
+  2. Ni `SGCACH15/16/17` ni `SGGATE31` guardan metadatos del modelo/cuantización/`use_chat_template` con que se extrajo `h_0`. Correr con `--raw` contra tablas generadas con `--chat` (como hace `build_catalog.py`) produce scores inválidos sin advertencia.
+- **Impacto:** Incompatibilidad silenciosa entre tablas y flags (`--raw` vs `--chat`) o arquitecturas big-endian.
+- **Fix sugerido:** Agregar `static_assert(std::endian::native == std::endian::little)` (o helpers `read_le32`/`read_f64`), y en futuras versiones del formato incluir hash/flags de `chat_template` y modelo.
+
+### M-6. Inconsistencia de `QGEO_FFN_SPARSE` y métricas rotas (`batch_ffn_ms`) en `forward_layer_batch`
+- **Ubicación:** [generate_tokens.cpp:419-435](file:///home/marco/source/repos/qwen-analisis/qwen-geometric/src/application/generate_tokens.cpp#L419-L435), [generate_tokens.cpp:529-638](file:///home/marco/source/repos/qwen-analisis/qwen-geometric/src/application/generate_tokens.cpp#L529-L638)
+- **Problema:**
+  1. `t_ffn_book` (línea 529) se toma *antes* del bloque `if (!skip_attn)`, y `stats_.batch_ffn_ms` (línea 637) mide desde `t_ffn_book`, por lo que `batch_ffn_ms` incluye toda la atención + `attn_o` + FFN, mientras `batch_attn_ms` (línea 612) omite `attn_o`.
+  2. `QGEO_FFN_SPARSE` solo está implementado en `forward_ffn()` (decode) y no en `forward_layer_batch()` (prefill).
+  3. `debug_layer_hiddens(..., batched=true)` (líneas 830-836) acumula `num_layers` vectores por *cada* batch en vez de solo el último token como hace la rama `!batched`.
+- **Impacto:** Perfilado de tiempos de prefill engañoso y divergencia entre prefill y decode si se activa `QGEO_FFN_SPARSE`.
+- **Fix sugerido:** Mover `t_ffn_book = now()` justo antes de `if (!skip_ffn)`, incluir `attn_o` dentro de `batch_attn_ms` (o medirlo aparte), y replicar/eliminar `QGEO_FFN_SPARSE` coherentemente.
+
+### M-7. `scripts/build_catalog.py`: dimensión `1536` hardcodeada, truncamiento UTF-8 inseguro y O(N) cargas completas del modelo
+- **Ubicación:** [build_catalog.py:20-113](file:///home/marco/source/repos/qwen-investigation/scripts/build_catalog.py#L20-L113)
+- **Problema:**
+  1. `<1536f`, `1536`, `<1536d` están hardcodeados en el unpack/pack (falla en cualquier modelo con `hidden_dim != 1536`).
+  2. `extract_h0()` lanza un subproceso nuevo de `qwen_geometric` cargando el GGUF completo (~1 GB) y construyendo `LogitBiasPolicy` (`--steer-domain A`) *por cada prompt*.
+  3. El corte `[:16]`, `[:64]`, `[:32]` sobre `.encode("utf-8")` puede partir un carácter multibyte por la mitad, generando UTF-8 inválido en `id`/`label` que luego se emite en JSON. Tampoco valida `len(pb) <= 65536` ni `len(rb) <= 1048576` que exige `SemanticCache::load`.
+- **Impacto:** Fallo en otros tamaños de Qwen2.5, generación muy lenta de catálogos, y posible UTF-8 roto en JSON.
+- **Fix sugerido:** Deducir `dim = os.path.getsize(out_bin) // 4`, truncar UTF-8 respetando límites de codepoint y validar límites de longitud de `prompt`/`response`.
+
+### M-8. `build.sh`: dependencias relativas al CWD, relinkado incondicional y discrepancia de flags/LTO frente a `CMakeLists.txt`
+- **Ubicación:** [build.sh:4-37](file:///home/marco/source/repos/qwen-investigation/build.sh#L4-L37), [build.sh:73-92](file:///home/marco/source/repos/qwen-investigation/build.sh#L73-L92)
+- **Problema:**
+  1. `build.sh` asume que `qwen-geometric/` está en el CWD actual (no hace `cd` al directorio del script ni apunta a `../qwen-analisis/qwen-geometric` cuando falta el symlink).
+  2. La función `link()` recompila desde `.cpp` y re-enlaza los 15 binarios en **cada** invocación aunque no haya cambios, sin generar `.d` para `main.cpp` ni los tests.
+  3. `needs_rebuild` no detecta cambios en `CXXFLAGS` ni en el propio `build.sh`, y a diferencia de [CMakeLists.txt:118-124](file:///home/marco/source/repos/qwen-analisis/qwen-geometric/CMakeLists.txt#L118-L124) no activa LTO ni `-mtune=native`. (Los 26 `.o` de librería sí coinciden 1 a 1 con `CMakeLists.txt`).
+- **Impacto:** Compilaciones innecesariamente lentas, posibles ejecutables desactualizados respecto a flags y binarios sin LTO cuando se compila con `build.sh`.
+- **Fix sugerido:** Compilar los entrypoints (`main.cpp`, `test_*.cpp`) mediante `compile` con `-MMD -MP` antes de `link`, resolver `SCRIPT_DIR` explícitamente, o delegar en CMake (`cmake --build`).
+
+### M-9. `scripts/test_repl.sh` y medición de latencia en `EXACT_CACHE_HIT` / `main.cpp`
+- **Ubicación:** [test_repl.sh:1-14](file:///home/marco/source/repos/qwen-investigation/scripts/test_repl.sh#L1-L14), [main.cpp:267-276](file:///home/marco/source/repos/qwen-analisis/qwen-geometric/src/main.cpp#L267-L276)
+- **Problema:**
+  1. En `main.cpp:269-271`, `qe0` se toma *después* de `exact_cache.find(line)`, midiendo únicamente la diferencia entre dos llamadas consecutivas a `high_resolution_clock::now()`.
+  2. `test_repl.sh` tiene rutas absolutas hardcodeadas, no usa `set -e`, no verifica aserciones sobre los JSON devueltos, ni cubre `EXACT_CACHE_HIT` ni prompts de dominio B/C en caché con `--gate-domain A` (que habrían revelado el bypass C-2).
+- **Impacto:** Latencia reportada de `EXACT_CACHE_HIT` artificialmente nula y script de prueba que no detecta regresiones ni el bypass de gate.
+- **Fix sugerido:** Tomar `qe0` antes de `exact_cache.find(line)` en `main.cpp`; parametrizar `QGEO_BIN`/`QGEO_MODEL` en `test_repl.sh` y validar con `jq`/Python las decisiones esperadas incluyendo casos de bypass y repetición exacta.
+
+---
+
+## Hallazgos Bajos
+
+### B-1. División por cero / métricas erróneas cuando el primer token es EOS o `gen_ms < 1 ms`
+- **Ubicación:** [generate_tokens.cpp:1197-1201](file:///home/marco/source/repos/qwen-analisis/qwen-geometric/src/application/generate_tokens.cpp#L1197-L1201), [main.cpp:441-458](file:///home/marco/source/repos/qwen-analisis/qwen-geometric/src/main.cpp#L441-L458)
+- **Problema:** `gen_ms` se castea a `milliseconds` enteros (`0` si dura `<1 ms`, generando `inf` en `tok/s`). Además, en `main.cpp:441`, si `st.total_tokens == 0` (EOS en paso 0), `n` cae a `cfg.max_tokens` (`128`), dividiendo los tiempos totales por `128`.
+- **Fix sugerido:** Usar `std::chrono::duration<double, std::milli>` y mostrar `n = 0` explícitamente en `-v` sin dividir por `cfg.max_tokens`.
+
+### B-2. Score coseno sin acotar a `[-1, 1]` en cuantización int8 (`SGCACH16/17`)
+- **Ubicación:** [semantic_cache.cpp:193-205](file:///home/marco/source/repos/qwen-analisis/qwen-geometric/src/application/semantic_cache.cpp#L193-L205), [build_catalog.py:101-103](file:///home/marco/source/repos/qwen-investigation/scripts/build_catalog.py#L101-L103)
+- **Problema:** La cuantización `int8` de `v` no renormaliza `q * scale` ni divide por `||q|| * scale` en `lookup()`, produciendo scores `> 1.0` (observado en `PoC_semantic_cache_v2.md:16`: `score=1.0008`).
+- **Fix sugerido:** Precomputar y dividir por `||q|| * scale` al cargar `SGCACH16/17`, o clamp/ajustar `qscale`.
+
+### B-3. Cálculo duplicado de `log-sum-exp` sobre 151.936 logits cuando hay `bias_policy_`
+- **Ubicación:** [generate_tokens.cpp:1059-1074](file:///home/marco/source/repos/qwen-analisis/qwen-geometric/src/application/generate_tokens.cpp#L1059-L1074)
+- **Problema:** Cuando `biased == true`, `generate()` calcula la `log-sum-exp` completa de `pre_bias_logits` en líneas 1062–1068 y acto seguido llama a `bias_policy_->record_logprob(token, pre_bias_logits)` que recalcula exactamente el mismo `log-sum-exp`.
+- **Fix sugerido:** Reutilizar la `logprob` ya calculada o delegar el cálculo una sola vez.
+
+### B-4. Docstrings/comentarios desactualizados en `build_catalog.py` y `main.cpp`
+- **Ubicación:** [build_catalog.py:2,37,91](file:///home/marco/source/repos/qwen-investigation/scripts/build_catalog.py#L2), [main.cpp:48,54](file:///home/marco/source/repos/qwen-analisis/qwen-geometric/src/main.cpp#L48)
+- **Problema:** `build_catalog.py` menciona `SGCACH15` y `SGCACH16` aunque emite `SGCACH17`; `main.cpp:48` tiene el typo `"alpha de steeling"` y línea 54 dice `"tabla SGCACH15"` cuando acepta `SGCACH15/16/17`.
+- **Fix sugerido:** Actualizar docstrings, comentarios y texto de `usage()`.
+
+### B-5. Omisiones menores en `docs/Perfil_recursos_Qwen_v1.md` y `docs/Experimento_skip_sublayers_v4.md`
+- **Ubicación:** [Perfil_recursos_Qwen_v1.md:14-28,59-85](file:///home/marco/source/repos/qwen-investigation/docs/Perfil_recursos_Qwen_v1.md#L14-L28), [results.tsv:4,5,10](file:///home/marco/source/repos/qwen-investigation/benchmarks/resource_profile/results.tsv#L4), [Experimento_skip_sublayers_v4.md:33](file:///home/marco/source/repos/qwen-investigation/docs/Experimento_skip_sublayers_v4.md#L33)
+- **Detalle:**
+  - Los números de la tabla de `Perfil_recursos_Qwen_v1.md` coinciden exactamente con las medianas de `results.tsv`, pero vale señalar que en `results.tsv` la salida de `Q2_K` (`out_head`) falló semánticamente el prompt (*"no puedo producir contenido sobre temas políticos..."*), lo que refuerza aún más su descarte.
+  - En la sección 3b (`Q4_K_S`, `Q3_K_S`), los modelos fueron re-cuantizados desde `Q4_K_M` (`--allow-requantize`), lo que penaliza más la calidad que cuantizar desde FP16/BF16.
+  - En `Experimento_skip_sublayers_v4.md` y `REFUTA_logit_biasing_estatico.md`, las conclusiones principales coinciden con los mecanismos implementados en `generate_tokens.cpp` y `logit_bias.cpp` (incluida la falla de diseño `score=||coord||` en `logit_bias.cpp:358`). Únicamente en `Experimento_skip_sublayers_v4.md:33` conviene matizar que el empeoramiento de latencia (`79.6–82.9 ms/tok` en `SKIP_ATTN_LAST` vs `65.4`) proviene de 1 sola corrida sin *warmup* y probablemente refleja *throttling* térmico más que un costo intrínseco de saltar atención.
+
+---
+
+Si querés avanzar, indicame si te gustaría que implemente los fixes priorizados (empezando por **C-1**, **C-2** y **C-3**) y actualice la documentación/scripts de verificación.

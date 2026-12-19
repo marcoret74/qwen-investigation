@@ -1,0 +1,66 @@
+╔════════════════════════════════════════════════════════════╗
+║  SEMANTIC GEOMETRY v1.2 - Benchmark Honesto (Fase 1)       ║
+╚════════════════════════════════════════════════════════════╝
+
+[1] Configuracion del Cubo Semantico:
+  Rango: [-1, 1]
+  Bits por eje: 20  Niveles: 1048576
+  Resolucion: 1.90735e-06  Error maximo: +-9.53674e-07
+
+[2] Creando 1024 subcubos contiguos (4 MB)...
+[3] Generando secuencia (200000 tokens, 8 por cluster, p_in_cluster=0.8)...
+  Pares de entrenamiento: 159999
+  Acierto Vidente (test, no visto en train): 32045/39999 = 80.11%
+
+[4] Patron de acceso: 5000 tokens del split de prueba.
+
+[5] Benchmarks (mediana de 5 runs, warm-up, checksum verificado):
+─────────────────────────────────────────────────────────
+[SIN prefetching (run 1)]
+  Tiempo mediana: 52443 us  (min/max: 50203 / 53152 us)
+  Runs: 5  checksum: 3544.364
+
+[CON Vidente, 8 lineas (run 1)]
+  Tiempo mediana: 49446 us  (min/max: 47022 / 50524 us)
+  Runs: 5  checksum: 3544.364
+
+[CON Vidente, 64 lineas = subcubo completo (run 1)]
+  Tiempo mediana: 42649 us  (min/max: 42478 / 48238 us)
+  Runs: 5  checksum: 3544.364
+
+[CONTROL prefetch aleatorio, 64 lineas (run 1)]
+  Tiempo mediana: 43742 us  (min/max: 43579 / 43823 us)
+  Runs: 5  checksum: 3544.364
+
+[CON Vidente, 64 lineas (run 2)]
+  Tiempo mediana: 42682 us  (min/max: 42604 / 42814 us)
+  Runs: 5  checksum: 3544.364
+
+[SIN prefetching (run 2)]
+  Tiempo mediana: 41353 us  (min/max: 41343 / 41589 us)
+  Runs: 5  checksum: 3544.364
+
+─────────────────────────────────────────────────────────
+Resumen (mediana us):
+  SIN prefetch (run1/run2):        52443 / 41353
+  Vidente  8 lineas:               49446
+  Vidente 64 lineas (run1/run2):   42649 / 42682
+  Aleatorio 64 lineas (control):   43742
+  Mejora Vidente 64 vs baseline:   9.0%
+  Mejora control aleatorio:        6.7%
+
+[6] Prueba de mapeo Cubo <-> Von Neumann:
+  Original:   (-0.345678901234567, 0.876543210987654, -0.123456789012345)
+  Indice:     429812918482308672
+  Recuperado: (-0.345679612807858, 0.876542927306106, -0.123458026369120)
+  Error max:  0.000000711573291, 0.000000283681548, 0.000001237356775
+
+[7] Prueba de SemanticLookupTable:
+  Resultados precomputados: 1000
+  Lookup tolerancia 0.05: MISS (esperado, punto no precomputado)
+
+╔════════════════════════════════════════════════════════════╗
+║  FIN DEL BENCHMARK                                         ║
+╚════════════════════════════════════════════════════════════╝
+
+Para medir cache misses reales: ./scripts/run_with_perf.sh

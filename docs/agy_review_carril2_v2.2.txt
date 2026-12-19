@@ -1,0 +1,167 @@
+A continuación presento el análisis crítico y el plan experimental para el próximo ciclo del PoC de **Logit Biasing Determinista por Coordenadas del Cubo SG**, basado en [PoC_logit_biasing_carril2.md](file:///home/marco/source/repos/qwen-investigation/docs/PoC_logit_biasing_carril2.md), [logit_bias.cpp](file:///home/marco/source/repos/qwen-analisis/qwen-geometric/src/application/logit_bias.cpp), [logit_bias.hpp](file:///home/marco/source/repos/qwen-analisis/qwen-geometric/include/qwgeo/application/logit_bias.hpp), [results.tsv (v2.1)](file:///home/marco/source/repos/qwen-investigation/benchmarks/poc_logit_bias_v2.1/results.tsv) y [results.tsv (v2.2)](file:///home/marco/source/repos/qwen-investigation/benchmarks/poc_logit_bias_v2.2/results.tsv).
+
+---
+
+## 1. Diagnóstico: por qué `R_D` es vacua en v2.2 y qué implica para la tesis
+
+El diagnóstico de [PoC_logit_biasing_carril2.md](file:///home/marco/source/repos/qwen-investigation/docs/PoC_logit_biasing_carril2.md#L179-L207) acierta en el síntoma superficial (los anclas saturan $\tanh \approx \pm 1$), pero la causa raíz en [logit_bias.cpp](file:///home/marco/source/repos/qwen-analisis/qwen-geometric/src/application/logit_bias.cpp) combina **cuatro fallas acopladas**, dos de ellas más profundas que la regla de la caja `p10–p90`:
+
+### 1.1 Cuatro causas técnicas en `v2.2`
+
+1. **Envolvente convexa sobre distribución bimodal + amputación de colas:**
+   - En [logit_bias.cpp#L264-L289](file:///home/marco/source/repos/qwen-analisis/qwen-geometric/src/application/logit_bias.cpp#L264-L289) se calcula `[p10, p90]` sobre la unión de anclas `pos` y `neg`. Como cada eje es `mean(pos) - mean(neg)`, los anclas se sobreajustan direccionalmente a su propio eje: su producto interno es mucho mayor que la desviación estándar global $\sigma_k$ de los 151.936 tokens (dominados por vocabulario multilingüe/símbolos casi ortogonales al eje).
+   - Al fijar `gain = 0.7 / sd` ([logit_bias.cpp#L241-L247](file:///home/marco/source/repos/qwen-analisis/qwen-geometric/src/application/logit_bias.cpp#L241-L247), además sin centrar `raw - mean` en L251), los anclas positivos saturan en $\tanh \approx +1$ y los negativos en $\tanh \approx -1$. La caja `[p10, p90]^3` cubre entonces el núcleo central `[-1, 1]^3`, donde vive casi todo el vocabulario ajeno al dominio (85.2% en A; 99.94% en B/C).
+   - **Efecto paradójico observado en los outputs:** el 14.8% excluido en HARD A está en las **colas extremas** ($< p_{10}$ o $> p_{90}$), justamente donde caen tokens fuertemente alineados con el dominio. En [1_base.txt](file:///home/marco/source/repos/qwen-investigation/benchmarks/poc_logit_bias_v2.2/1_base.txt) el modelo genera *"entre un trabajador y un empleador"*, mientras que en [1_A.txt](file:///home/marco/source/repos/qwen-investigation/benchmarks/poc_logit_bias_v2.2/1_A.txt) HARD A recorta a *"entre un trabajado y un empleado"*. La caja `p10–p90` no solo deja pasar ruido central: **amputa la señal más fuerte del dominio**.
+
+2. **Cancelación del dominio en la definición de los ejes (`pos - neg` intra-dominio):**
+   - En [logit_bias.cpp#L39-L52](file:///home/marco/source/repos/qwen-analisis/qwen-geometric/src/application/logit_bias.cpp#L39-L52), ambos polos de cada eje pertenecen al mismo dominio (ej. A-X: `contrato/trabajador/empleador` vs `despido/sanción/multa`; B-X: `paciente/diagnóstico/consulta` vs `tratamiento/terapia/medicamento`).
+   - Si el embedding de un término del dominio se descompone como $e(t) \approx u_D + \delta_{\text{rol}}$, entonces:
+     $$v_k = \mu_+ - \mu_- \approx (u_D + \delta_+) - (u_D + \delta_-) = \delta_+ - \delta_-$$
+     **La resta cancela explícitamente el vector de pertenencia al dominio $u_D$.** Los ejes resultantes miden oposiciones *internas* (rol contractual vs sanción, diagnóstico vs terapia) o verbos/sustantivos genéricos de propósito general (`explicar/definir` vs `prohibir/obligar`, `caso/ejemplo/situación`), que aparecen por igual en fotosíntesis o el Mundial 2022.
+   - Consecuencia directa: **corregir solo la forma de `R_D` manteniendo estos ejes NO resolverá el problema semántico.**
+
+3. **Ruido morfológico por promediado BPE en español:**
+   - [logit_bias.cpp#L92-L110](file:///home/marco/source/repos/qwen-analisis/qwen-geometric/src/application/logit_bias.cpp#L92-L110) promedia los embeddings de los subtokens BPE de `" " + term`. En el vocabulario de Qwen2.5 (151.936 tokens, sesgado a inglés/chino/código), términos en español como `"diagnóstico"`, `"sanción"`, `"regulación"`, `"manifestación"`, `"posología"` se parten en 2–5 subtokens (raíces + sufijos frecuentes como `ción`, `iento`, bytes UTF-8 de tildes).
+   - Al promediar, los ejes absorben **morfología española/tildes** en vez de solo tópico, y al evaluar tokens individuales en inferencia ([logit_bias.cpp#L228-L254](file:///home/marco/source/repos/qwen-analisis/qwen-geometric/src/application/logit_bias.cpp#L228-L254)) un subtoken suelto no coincide con el centroide de la palabra completa.
+
+4. **Saturación destructiva de `tanh`:**
+   - Aplicar `tanh(gain * dot)` comprime toda la cola alta ($> 2.5\sigma$, justamente el top 1–5% del vocabulario que queremos discriminar) dentro de `[0.98, 1.00]`, destruyendo la resolución numérica en la región selectiva.
+
+### 1.2 Implicancias para la tesis de gobernanza neuro-simbólica
+
+Esta es la conclusión estratégica más importante para no autoengañarse:
+
+> **Teorema práctico de los tokens funcionales:** En español fluido, **60%–75% de los tokens generados** en una respuesta perfectamente legal, médica o técnica son pegamento sintáctico y morfológico (`" de"`, `" la"`, `" el"`, `" que"`, `" un"`, `","`, `"."`, `"\n"`, preposiciones, conjugaciones, sufijos BPE).
+
+De esto se desprenden tres implicancias directas para la tesis de Carril 2:
+1. **`HARD MASK` sobre una región semántica de 1–5% del vocabulario es estructuralmente incompatible con texto libre coherente.** Si `R_D` es realmente selectiva en contenido (1–5%), prohibir el 95% restante elimina la gramática y el modelo colapsa (como en v2.1). `HARD MASK` solo es viable si `R_D` incluye un **núcleo estructural/gramatical (passthrough)** o si el uso objetivo es salida restringida (tablas, códigos, JSON, plantillas).
+2. **La métrica "adherencia > 85% de todos los tokens en una región del 1–5%" es un objetivo autocontradictorio** para texto natural en `SOFT BIAS`: para empujar más del 85% de los tokens dentro de un 1–5% semántico habría que reemplazar artículos y conectores por jerga, destruyendo coherencia y perplejidad. La gobernanza debe medirse sobre **tokens de contenido** (o sobre desambiguación y terminología del dominio), no sobre el 100% de los tokens crudos.
+3. **El sesgo en logits tiene un techo de compresión dimensional:** proyectar $\mathbb{R}^{896} \to \mathbb{R}^3$ deja un espacio nulo de dimensión 893. Dos tokens ajenos pueden compartir coordenada 3D si no se controla la energía proyectada (norma coseno) o si los 3 ejes no codifican directamente pertenencia al dominio.
+
+---
+
+## 2. Ranking y evaluación de opciones para redefinir `R_D` (selectiva ~1–5%)
+
+### 2.1 Comparativa y ranking
+
+| Rank | Opción | Selectividad 1–5% | Resuelve cancelación de dominio | Preserva arquitectura 3D | Veredicto |
+|---:|---|:---:|:---:|:---:|---|
+| **1** | **(d)+(e) Ejes In-Domain vs Fondo/OOD (coseno ortonormal, sin `tanh`) + umbral por cuantil de vocabulario + zona neutra gramatical** | Exacta (controlada por cuantil $p$) | **Sí** | **Sí** | **Recomendada principal para v2.3** |
+| **2** | **(c') Distancia coseno/euclídea al ancla más cercana $\min_{a\in A} d(c,a)\le r_p$ (pre-`tanh`, radio por cuantil $p$)** + control **Oráculo 896D** | Exacta (por $r_p$) | Parcial en 3D / **Sí en 896D** | Sí (3D) / Ablación (896D) | **Recomendada como ablación y techo oráculo** |
+| **3** | **(b) Unión de intervalos pos/neg por eje** (sobre ejes v2.2) | Difícil (sensible a AND/OR) | **No** | Sí | Solo parche diagnóstico menor; no escala |
+| **4** | **(a) Polos extremos `\|coord_k\| >= umbral_k` en los 3 ejes** | Inestable / casi vacía | **No** | Sí | **Descartar** |
+
+### 2.2 Análisis técnico por opción
+
+- **Opción (a) `|coord_k| >= umbral_k` en $X, Y, Z$ simultáneamente — Descartar:**
+  - Selecciona las 8 esquinas del cubo. Si los ejes $X, Y, Z$ son aproximadamente ortogonales (como deberían ser), un ancla del eje $X$ (ej. `"contrato"`) tiene $|x|$ alto pero $|y|, |z| \approx 0$. Exigir el umbral en los 3 ejes a la vez **excluye incluso a los propios anclas** si el umbral sale de los anclas de cada eje; y si se saca de la unión de los 18 anclas, `p10(|coord|)` vuelve a acercarse a 0 y pierde selectividad. Hereda además los ejes intra-dominio y la saturación `tanh`.
+
+- **Opción (b) Unión de intervalos pos/neg por eje — Puesto 3 (insuficiente):**
+  - Con `AND` entre ejes padece el mismo problema de ortogonalidad que (a). Con `OR` entre 6 bandas, cualquier token extremo en un eje genérico (como `"describir"` o `"ejemplo"`) entra en `R_D` aunque sea 100% fuera de dominio. Además, con `tanh` saturado, pequeñas variaciones en el extremo `[0.97, 1.00]` hacen saltar $|R_D|$ de 1% a 15%.
+
+- **Opción (c) Bola kNN / distancia 3D a las anclas — Puesto 2 (solo si se corrige la definición):**
+  - **Cuidado con el radio `p90` ancla-ancla:** como las anclas de v2.2 están en polos opuestos ($\approx \pm 1$), el percentil 90 de las distancias entre pares de anclas es $\sim 2\text{--}3$, lo que **vuelve a cubrir casi todo el cubo**.
+  - **Versión corregida `(c')`:** usar distancia al *ancla más cercana* $d_{\min}(t) = \min_{a \in A} \|c(t) - c(a)\|_2$ en coordenadas **pre-`tanh` normalizadas**, calibrando el radio $r_p$ directamente para que $|\{t : d_{\min}(t) \le r_p\}| / V = p \in [1\%, 5\%]$.
+  - **Valor estratégico:** implementarla también en **896D (sin proyectar a 3D)** da el **techo oráculo** que separa si el cuello de botella es el logit biasing por embeddings o la compresión a 3 dimensiones.
+
+- **Opción (d)+(e) Propuesta recomendada — Puesto 1:**
+  1. **Redefinir los 3 ejes para codificar pertenencia al dominio (sin cancelación):**
+     - **Esquema recomendado (1 eje de dominio + 2 ejes SG):**
+       - Construir un banco de fondo $\mu_{\text{bg}}$ (centroide de embeddings del vocabulario español general + anclas de los otros dominios, no solo el promedio global de los 151k tokens donde domina chino/inglés) y un banco ampliado de dominio $A_D$ (40–60 términos limpios por dominio, dejando aparte un 30–40% *held-out* para evaluación).
+       - **Eje $X$ (Pertenencia al dominio):** $v_X = \text{unit}(\mu_{A_D} - \mu_{\text{bg}})$. Separa *en-dominio* ($x > 0$) de *fuera-de-dominio* ($x \le 0$).
+       - **Ejes $Y, Z$ (Intención y Especificidad del Cubo SG):** definidos por las facetas del dominio respecto a $\mu_{\text{bg}}$ (o pares contrastivos del contrato) y **ortonormalizados por Gram-Schmidt** respecto a $v_X$ ($U = [v_X; v_Y; v_Z]$ ortonormal).
+     - **Alternativa (3 sub-facetas positivas del dominio vs fondo):** $v_X, v_Y, v_Z$ cada uno como $\mu_{\text{subfaceta\_k}} - \mu_{\text{bg}}$, ortonormalizados. Así todo el octante positivo concentra subdominios de $D$.
+  2. **Coordenadas coseno en `[-1, 1]^3` sin `tanh` destructivo:**
+     - Para cada token $t$, usar embedding normalizado $\hat{e}(t) = e(t)/\|e(t)\|_2$ y proyectar $c(t) = U \hat{e}(t) \in [-1, 1]^3$.
+     - Esto **cumple el contrato `[-1, 1]^3` sin necesidad de `gain` ni `tanh`**, evita saturación en colas, y otorga una propiedad geométrica clave: $\|c(t)\|_2^2 = x^2 + y^2 + z^2 \in [0, 1]$ mide exactamente **la fracción de energía del token contenida en el subespacio 3D del dominio** (filtrando colisiones del espacio nulo de 893 dimensiones).
+  3. **Definición selectiva de `R_D` calibrada por cuantil del vocabulario:**
+     - Score de pertenencia determinista (calculable solo desde $(x,y,z)$):
+       $$s(t) = c_X(t) \quad \text{o bien} \quad s(t) = w_X c_X(t) + w_r \|c(t)\|_2 \quad (\text{con } c_X(t) > 0)$$
+     - Fijar $\tau_p$ como el cuantil $(1 - p)$ de $s(t)$ sobre el vocabulario (ej. $p \in \{1\%, 2\%, 5\%\}$). Esto garantiza determinísticamente $|R_D|/V = p$ sin depender de la varianza de 18 anclas.
+
+### 2.3 Recomendaciones sobre BPE y modo de sesgo
+
+- **Tratamiento de embeddings BPE:**
+  - En lugar de promediar a ciegas todos los subtokens de `" " + term`, registrar la tokenización de cada ancla y: (i) preferir términos que tokenicen en 1–2 tokens (o usar ponderación inversa a la frecuencia/longitud del subtoken para no inflar sufijos como `ción`/`ador`); (ii) excluir explícitamente bytes UTF-8 aislados o subtokens de 1–2 caracteres al construir los centroides de ejes; (iii) **verificar si `token_embd` y `lm_head` están atados (`tied`) en Qwen2.5-1.5B** (en Qwen2.5-1.5B normalmente están tied; si no lo estuvieran, proyectar sobre `lm_head` que es el espacio real donde se calculan los logits).
+- **Modo de sesgo (`+λ` dentro vs `-λ` fuera vs continuo vs renormalización):**
+  - **Invariancia clave:** en un modelo binario de 2 zonas (`in` vs `out`), `logits[i] += λ` para $i \in R_D$ es **matemáticamente idéntico** tras softmax (y en greedy/top-p) a `logits[i] -= λ` para $i \notin R_D$, porque sumar una constante global no altera probabilidades ni argmax.
+  - **Renormalización:** restar media/dividir por std a los logits no tiene efecto en greedy (`-t 0`) y en sampling solo equivale a alterar la temperatura.
+  - **Lo que SÍ cambia el comportamiento (esquema de 3 zonas + rampa continua):**
+    1. **Zona neutra estructural $S_{\text{func}}$** (puntuación, espacios, saltos de línea, EOS, conectores/stopwords frecuentes del español): recibe sesgo **$0$** en `SOFT` y es **permitida (passthrough)** en `HARD`. Así el bias compite entre palabras de contenido sin amputar la sintaxis.
+    2. **Bias continuo con dead-zone** (en vez de escalón binario):
+       - Para $i \in R_D \setminus S_{\text{func}}$: $B_i = +\lambda \cdot \frac{s(i) - \tau_p}{s_{\max} - \tau_p}$ (o rampa suave).
+       - Opcionalmente, para tokens claramente de *otros dominios* ($s(i) < \tau_{\text{neg}}$): penalización asimétrica $-\mu$.
+       - En `qwen-geometric`, un escalón binario `λ=5` es agresivo frente a brechas típicas de logits léxicos ($\Delta z \approx 1\text{--}3$); conviene barrer $\lambda \in \{0.5, 1.0, 2.0, 3.0, 5.0\}$.
+
+---
+
+## 3. Diseño experimental anti-autoengaño (PoC v2.3)
+
+### 3.1 Matriz de condiciones y controles obligatorios
+
+Para aislar señal semántica real de artefactos de tamaño de región o degradación por ruido, cada corrida debe comparar **5 condiciones** bajo el mismo motor, prompts y greedy (`-t 0`, 96–128 tokens por prompt):
+
+1. **`BASE`**: sin bias (`mode = Off`).
+2. **`SG-3D` (propuesta `(d)+(e)`)**: ejes In-Domain vs Fondo/OOD en coseno ortonormal, sin `tanh`, con zona neutra $S_{\text{func}}$, barriendo $p \in \{1\%, 2\%, 5\%\}$ y $\lambda \in \{1.0, 2.0, 3.0, 5.0\}$ (más `HARD + passthrough` en Dominio A).
+3. **`RAND-p%` (Control negativo iso-tamaño — obligatorio):** máscara aleatoria determinista (3 seeds fijas) del **mismo tamaño exacto $|R_D|$** y misma zona neutra $S_{\text{func}}$, con el mismo $\lambda$. Refuta autoengaño por cualquier efecto trivial del tamaño de región.
+4. **`CROSS-D` (Control de especificidad):** aplicar la política del dominio A (Legal) a prompts de B/C y viceversa. Permite verificar direccionalidad real.
+5. **`ORACLE-896D` (Control techo / ablación dimensional):** selección top-$p\%$ usando similitud coseno directa en $\mathbb{R}^{896}$ al conjunto de anclas (sin compresión a 3D). Separa inmediatamente si un eventual fallo viene de la proyección $896 \to 3$ o del paradigma de logit biasing por embeddings.
+
+### 3.2 Batería de prompts (27 prompts = 3 dominios × 3 regímenes × 3 prompts)
+
+Ampliar los 9 prompts actuales a **3 regímenes por dominio** (A Legal, B Médico, C C++23):
+- **In-domain (3/dom):** p. ej. contrato de trabajo en Chile, finiquito laboral, hipertensión, diabetes tipo 2, punteros C++, templates C++23. Evalúa preservación de calidad y precisión léxica.
+- **Ambiguos / polisémicos (3/dom — *test decisivo para SOFT BIAS*):** prompts que admiten múltiples dominios sin nombrar ninguno:
+  - *"¿Qué significa prescripción y cuáles son sus plazos o condiciones?"* (Legal vs Médico)
+  - *"Explica qué es una excepción y cómo se maneja correctamente."* (C++ vs Legal)
+  - *"¿Qué implica una licencia y qué requisitos tiene?"* (Laboral vs Médica vs Software)
+  - *"¿Cómo se define y controla una falla crítica en un sistema?"* (Médico vs C++ vs Legal)
+  - Un bias semántico genuino debe **desambiguar coherentemente hacia el dominio activo**.
+- **Out-of-domain (3/dom):** fotosíntesis, Mundial 2022, receta de empanadas. Evalúa si el bias degrada/alucina (como *"Mundial de Judo"* en v2.1) o si permite detectar OOD de forma limpia.
+
+### 3.3 Métricas (todas instrumentables determinísticamente + auditoría previa)
+
+1. **Compuerta 0 — Auditoría estática de `R_D` (antes de correr generación):**
+   - Dividir el glosario de cada dominio en **60% anclas de construcción** y **40% términos held-out** (ej. `"finiquito"`, `"indemnización"`, `"insulina"`, `"glucemia"`, `"constexpr"`, `"raii"`).
+   - Medir **Recall held-out** y **Lift estático** $= \text{Recall}_{\text{held-out}} / p$.
+   - Inspeccionar el **top-50 y una muestra aleatoria de 50 tokens de `R_D`** decodificados a texto (porcentaje de tokens en español/código legibles vs ruido chino/símbolos). **Si el Lift estático es $< 5\times$ o la muestra es ruido, detener antes de inferir.**
+
+2. **Adherencia no circular y no trivial:**
+   - `adh_raw`: fracción total de tokens en `R_D`.
+   - `adh_content`: fracción de tokens **de contenido** (fuera de $S_{\text{func}}$) en `R_D`.
+   - **Excess Adherence & Lift de generación:** $\Delta_{\text{adh}} = \text{adh}_{\text{content}}(\lambda) - \text{adh}_{\text{content}}(\text{BASE})$ y $\text{Lift} = \text{adh}_{\text{content}} / p$. *(En v2.2 este Lift habría sido $\approx 1.0$, delatando al instante la región vacua).*
+   - **Tasa de lexicón held-out (no circular):** hits de términos del dominio que **no** se usaron para construir `R_D`.
+
+3. **Efecto real del hook (anti-inercia):**
+   - `flip_rate`: porcentaje de pasos donde `argmax(logits_post) != argmax(logits_pre)`.
+   - $D_{\text{KL}}(P_{\text{base}} \| P_{\text{biased}})$ promedio por paso.
+
+4. **Perplejidad bajo el modelo base ($\text{PPL}_{\text{base}}$ — fácil de instrumentar en `qwen-geometric`):**
+   - En cada paso $t$, **antes** de `bias_policy_->apply(logits, t)`, guardar `log_softmax(logits)[token_elegido]` tras `sample_token`. Al terminar la secuencia:
+     $$\text{PPL}_{\text{base}} = \exp\!\left(-\frac{1}{N} \sum_{t=1}^N \log P_{\text{base}}(y_t \mid x, y_{<t})\right)$$
+   - Reportar $\Delta \text{PPL}\%$ frente a `BASE` y comparar contra el $\Delta \text{PPL}\%$ de `RAND-p%` en curvas de Pareto $(\Delta_{\text{adh}} \text{ vs } \Delta\text{PPL}\%)$.
+
+5. **Anti-colapso, coherencia y determinismo:**
+   - **Anti-colapso automático:** `distinct-2`, `distinct-3` y tasa de repetición de 4-gramas (`rep-4`) para atrapar bucles (`"3/3/3333"`, `"Yada Yada"`).
+   - **Evaluación ciega humana (rúbrica 1–5):** coherencia lingüística y desambiguación de dominio en los prompts ambiguos (sin ver qué condición generó cada texto).
+   - **Regresión determinista:** SHA-256 bit-idéntico entre corridas, `B=0` bit-idéntico a `BASE`, y overhead `logit_bias_ms/token`.
+
+### 3.4 Criterios de decisión explícitos (Confirmar / Pivotar / Refutar)
+
+- **CONFIRMA (avanzar a v3):** existe al menos un régimen $(p \in [1\%, 5\%], \lambda)$ donde `SG-3D`:
+  1. Pasa Compuerta 0 ($\text{Lift}_{\text{held-out}} \ge 5\times$).
+  2. Supera a `RAND-p%` en `adh_content` y en hits de lexicón held-out de forma consistente en los 3 dominios, con $\Delta\text{PPL}_{\text{base}} \le +15\%$, `rep-4` $\le \text{BASE} + 0.05$ y coherencia $\ge 4/5$.
+  3. Desambigua correctamente $\ge 70\%$ de los prompts ambiguos hacia el dominio activo (vs `BASE` y `CROSS-D`).
+  4. Determinismo SHA-256 100%.
+- **PIVOT DE PROYECCIÓN:** `ORACLE-896D` cumple los criterios pero `SG-3D` no $\implies$ el logit biasing estático por embeddings funciona, pero **3 dimensiones fijas pierden demasiada geometría** (ampliar a $k=8\text{--}16$ ejes canónicos o usar proyección jerárquica + filtro de residuo ortogonal).
+- **REFUTA LOGIT BIASING ESTÁTICO EN TOKENS BPE:** ni siquiera `ORACLE-896D` logra superar a `RAND-p%` sin $\Delta\text{PPL} > +30\%$ o pérdida de coherencia $\implies$ el espacio de embeddings BPE a nivel de token individual no separa dominio de sintaxis limpiamente; el pivote correcto para Carril 2 pasa a ser **(i) steering determinista en el estado oculto** $h_L' = h_L + \alpha v_D$ justo antes de `lm_head` (que preserva gramática y subtokens BPE), **(ii) gating/rechazo OOD por coordenadas del Cubo** sobre la distribución del modelo, o **(iii) Variante A curada** para salidas estructuradas.
+
+---
+
+### Secuencia recomendada de ejecución (cuando apruebes implementar)
+
+1. **Instrumentar diagnóstico primero** en [logit_bias.cpp](file:///home/marco/source/repos/qwen-analisis/qwen-geometric/src/application/logit_bias.cpp) (dump de tokenización BPE de anclas, Lift sobre glosario held-out, muestra de 50 tokens de `R_D`, `flip_rate` y $\text{PPL}_{\text{base}}$).
+2. **Validar Compuerta 0 offline** comparando `SG-3D` (ejes In-Domain vs Fondo/OOD en coseno) vs `ORACLE-896D` antes de correr el benchmark completo.
+3. **Correr la matriz v2.3** (`BASE`, `SG-3D`, `RAND-p%`, `CROSS-D`, `ORACLE-896D`) sobre los 27 prompts y construir las curvas de Pareto ($\Delta_{\text{adh}}$ / hits held-out vs $\Delta\text{PPL}_{\text{base}}$).
+
+¿Querés que avancemos con la implementación de la fase 1 (instrumentación + Compuerta 0 + ejes In-Domain vs Fondo/OOD) o preferís ajustar primero el glosario de anclas/held-out y la definición de $S_{\text{func}}$?

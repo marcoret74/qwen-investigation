@@ -1,0 +1,23 @@
+=== PARAFRASIS (hit / top1-correct) ===
+HIT  A_contrato exp A_contrato | ¿Qué es un contrato de trabajo y qué implica en Chile?
+HIT  A_contrato exp A_contrato | Explícame las características de un contrato laboral chileno
+HIT  A_contrato exp A_contrato | ¿Cómo se define el contrato de trabajo según la ley chilena?
+HIT  A_finiquito exp A_finiquito | ¿Qué documentos se necesitan para firmar un finiquito labora
+miss None exp A_finiquito | ¿Cuáles son los requisitos legales de un finiquito en Chile?
+miss None exp A_finiquito | ¿Qué debe contener un finiquito de trabajo?
+miss None exp B_hipertension | ¿Cuáles son las señales de la presión arterial alta?
+HIT  B_hipertension exp B_hipertension | ¿Qué síntomas presenta alguien con hipertensión?
+miss None exp B_hipertension | Explícame cómo se manifiesta la hipertensión arterial.
+miss None exp B_diabetes | ¿Cómo se trata la diabetes mellitus tipo 2?
+HIT  B_diabetes exp B_diabetes | ¿Cuál es el manejo médico de la diabetes tipo 2?
+HIT  B_diabetes exp B_diabetes | ¿Qué terapia se usa contra la diabetes tipo 2?
+HIT  C_puntero exp C_puntero | ¿Qué es un puntero en programación C++?
+HIT  C_puntero exp C_puntero | Explícame el concepto de puntero en C++.
+HIT  C_puntero exp C_puntero | ¿Para qué sirve un puntero en C++?
+miss None exp C_template | ¿Cómo funcionan los templates en C++23?
+miss None exp C_template | ¿Qué son las plantillas o templates de C++23?
+miss None exp C_template | Explícame el uso de templates en C++23.
+
+=== NEGATIVAS (falsos positivos) ===
+
+Parafrasis hit=10/18 correct_hit=10/18  Negativas FP=0/24

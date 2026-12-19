@@ -1,0 +1,98 @@
+Leí el código del camino caliente en [generate_tokens.cpp](file:///home/marco/source/repos/qwen-analisis/qwen-geometric/src/application/generate_tokens.cpp), [dequantizer.cpp](file:///home/marco/source/repos/qwen-analisis/qwen-geometric/src/ports/dequantizer.cpp), [main.cpp](file:///home/marco/source/repos/qwen-analisis/qwen-geometric/src/main.cpp), [thread_pool.hpp](file:///home/marco/source/repos/qwen-analisis/qwen-geometric/include/qwgeo/infrastructure/thread_pool.hpp), [load_model.cpp](file:///home/marco/source/repos/qwen-analisis/qwen-geometric/src/application/load_model.cpp), [gguf_loader.cpp](file:///home/marco/source/repos/qwen-analisis/qwen-geometric/src/infrastructure/gguf_loader.cpp) y [README.md](file:///home/marco/source/repos/qwen-investigation/README.md) sin editar repos ni ejecutar comandos. Dejé el blueprint técnico con pseudocódigo, archivos afectados y protocolo de verificación en [plan_eficiencia_qwen_geometric.md](file:///home/marco/.gemini/antigravity-cli/brain/6d216dc4-1224-423e-a0b8-f07dd4e788b0/plan_eficiencia_qwen_geometric.md).
+
+---
+
+### 1) Prioridad #1 para reducir recursos reales de punta a punta
+
+**Evidencia:** Hoy tenés dos cuellos de botella distintos, y **uno no está en la lista que venían mirando**:
+
+1. **Prioridad #1 en latencia (y ROI): arreglar `dot_rows_q8` en prefill FFN (86% = 1656 ms) + tres bugs/fugas lossless en decode.**
+   - **Cálculo roofline verificado:** En Qwen2.5-1.5B (`28` capas, `H=1536`, `inter=8960`), los pesos FFN suman **~750 MB**. A los 13.6–17.25 GB/s medidos en [README.md](file:///home/marco/source/repos/qwen-investigation/README.md#L137), leerlos **una vez** son **44–55 ms**. Para `M=40`, el FFN hace **46.2 GMACs** → en 1656 ms son apenas **~28 GMAC/s** (~7–15% del pico teórico INT8 en 4 núcleos Comet Lake). O sea: el prefill es **compute/register-bound**, no DRAM-bound.
+   - **En cambio, el decode en `Q4_K_M` ya toca el techo de memoria:** sin leer `token_embd` (~125 MiB), cada token mueve `~935 MiB (0.98 GB)` → a 55 ms/tok en turbo son **17.8 GB/s**, literalmente el límite de tu bus (`v2.0`: 17.25 GB/s). En `97 ms/tok` estás en 10.1 GB/s (throttling térmico/PL1).
+   - **Tres fugas lossless que vi en el código (5 minutos de fix, antes incluso de tocar kernels):**
+     - **Bug de camino greedy** ([main.cpp](file:///home/marco/source/repos/qwen-analisis/qwen-geometric/src/main.cpp#L221-L222) vs [generate_tokens.cpp](file:///home/marco/source/repos/qwen-analisis/qwen-geometric/src/application/generate_tokens.cpp#L685)): `--temp 0` fija `cfg.temperature = 0.01f`, que **esquiva** `if (temperature < 1e-5f)` en `sample_token`. Cada token greedy aloca ~1.8 MB (`scaled` + `indices`), corre 151.936 `std::exp(float)` y hace `std::partial_sort`.
+     - **`logprob_under` incondicional** ([generate_tokens.cpp](file:///home/marco/source/repos/qwen-analisis/qwen-geometric/src/application/generate_tokens.cpp#L1087-L1128)): corre 151.936 `std::exp(double)` **por cada token generado**, incluso sin `--verbose` ni `--bias-domain`.
+     - **Default subóptimo de hilos/batch:** en 4C/8T, `threads=8` comparte L1d (32 KB → 16 KB/hilo) y L2 (256 KB → 128 KB/hilo) y mete contención SMT; `threads=4` ya dio 1666 ms vs 1919 ms, y falta medir `threads=4 + batch=64` combinados (también por **energía/PL1**).
+
+2. **Prioridad #1 en RAM (hipótesis fuerte a verificar en 10 segundos antes de bajar a 3 bits):**
+   - **Posible duplicación `token_embd.weight` / `output.weight` (~125 MiB RSS).** Qwen2.5-1.5B-Instruct oficial tiene `tie_word_embeddings: true`, pero en [test_qdot.cpp](file:///home/marco/source/repos/qwen-analisis/qwen-geometric/src/test_qdot.cpp#L68-L73) y [load_model.cpp](file:///home/marco/source/repos/qwen-analisis/qwen-geometric/src/application/load_model.cpp#L157-L160) el proyecto carga `token_embd` (`Q4_K`, **~125.2 MiB**) y `output` (`Q6_K`, **~182.6 MiB**) como tensores separados (coincide con que tu `Q4_K_M` pesa 1060 MiB vs ~941 MiB de un `Q4_K_M` estándar). **Si** provienen del mismo tensor atado, reutilizar `output` (`Q6_K`) para embeddings y no retener `token_embd` ahorra **~125 MiB RSS sin pérdida de calidad** (de hecho `Q6_K > Q4_K`), llevando `Q4_K_M` de 1119 MB a ~994 MB (solo +59 MB arriba de `Q3_K_M`, pero con +8 hechos en tu benchmark).
+
+**Por qué NO empezaría por `Q3_K_S`:** ahorra apenas ~39 MB sobre `Q3_K_M` (que ya perdió 8/50 hechos vs `Q4_K_M`) y además `Q3_K` hoy no tiene camino batcheado en `dot_rows_q8`.
+
+---
+
+### 2) Estrategia concreta y de menor riesgo para prefill FFN (`M ~ 40`, AVX2)
+
+**Evidencia en el código actual (por qué es lento hoy):**
+- En [dequantizer.cpp](file:///home/marco/source/repos/qwen-analisis/qwen-geometric/src/ports/dequantizer.cpp#L1053-L1130), **`dot_q6_k_q8_m<8>` usa 19 registros YMM vivos** (`acc[8] + qv[4] + sv[4] + m4 + m3 + ones`) en un CPU AVX2 de **16 YMM**, antes de `xv/prod/mul/cvtepi32_ps` → *register spilling* severo en `ffn_down` (`Q6_K`, ~42% de los bytes FFN). **`dot_q4_k_q8_m<8>`** ([dequantizer.cpp](file:///home/marco/source/repos/qwen-analisis/qwen-geometric/src/ports/dequantizer.cpp#L990-L1050)) ya ocupa 13 YMM antes de los temporales → también derrama.
+- Ambos hacen **8 conversiones `int32→float`, 8 `set1_ps`, 8 `fmadd_ps` y 8 correcciones de `bsums` por super-bloque (256 pesos)** dentro del loop de `m`. Acumular en `int32` por super-bloque entero **no puede desbordar** (`Q4_K` máx ≈ `30.7M`, `Q6_K` máx ≈ `32.5M` vs `INT32_MAX = 2.14B`) y deja **1 sola** conversión a `float` por super-bloque.
+- `dot_rows_q8` ([dequantizer.cpp](file:///home/marco/source/repos/qwen-analisis/qwen-geometric/src/ports/dequantizer.cpp#L1174-L1220)) recorre `r` afuera y `m += 8` adentro: para `M=40` **desempaca cada fila 5 veces**. En `ffn_down` (`in_dim=8960`), 8 activaciones (`xq+xd+bsums`) ocupan ~90 KB (> L1d 32 KB) y 40 ocupan ~454 KB (> L2 256 KB).
+- `matmul_batch` ([generate_tokens.cpp](file:///home/marco/source/repos/qwen-analisis/qwen-geometric/src/application/generate_tokens.cpp#L483-L510)) hace `Y.assign(M * out_dim, 0.0f)` (zero-fill inútil) y cuantiza `b_norm_` en 1 hilo **3 veces en Q/K/V** y **2 veces en gate/up**. `SwiGLU` corre `std::exp` escalar en 1 hilo (~10M llamadas).
+- `f16_to_f32` ([dequantizer.cpp](file:///home/marco/source/repos/qwen-analisis/qwen-geometric/src/ports/dequantizer.cpp#L49-L76)) es escalar con branches en vez de `_cvtsh_ss` (`__F16C__`, ya usado en `dequantize_f16`).
+- *Nota de perfil:* el comentario en [generate_tokens.hpp](file:///home/marco/source/repos/qwen-analisis/qwen-geometric/include/qwgeo/application/generate_tokens.hpp#L50) quedó desactualizado ("proyección O + FFN"); en [generate_tokens.cpp](file:///home/marco/source/repos/qwen-analisis/qwen-geometric/src/application/generate_tokens.cpp#L614-L617), `t_ffn_book` se toma *después* de `attn_o`, así que los 1656 ms son FFN puro (los ~44 ms faltantes respecto de 1919 ms son `attn_o` + embeddings + overhead).
+
+**Plan escalonado recomendado (de menor riesgo a mayor retorno):**
+1. **Paso A (0 riesgo de formato, 1ª PR):**
+   - `threads=4` default en 4C/8T + `prefill_batch=64` (evita partir `M=40` en `32+8` y leer los pesos 2 veces).
+   - Quitar `Y.assign(..., 0.0f)` → `resize()`.
+   - Cuantizar `b_norm_` **una sola vez** por bloque (paralelizable por token `m` en `pool_`), y fusionar `Q/K/V` y `Gate+Up+SwiGLU` en un único `parallel_for` cada uno (mismo patrón que ya usa decode en `forward_attention` / `forward_ffn`).
+   - `_cvtsh_ss` en `f16_to_f32`.
+   - **Estimación (no medida):** `1919 ms → ~1300–1450 ms`. Riesgo: casi nulo.
+2. **Paso B (mayor retorno sin repack de pesos):**
+   - Bajar `MR=8 → MR=4` en `dot_q4_k_q8_m` / `dot_q6_k_q8_m` + acumulación `int32` por super-bloque + no mantener `qv[4]` y `sv[4]` vivos a la vez en `Q6_K` (cero spills en 16 YMM).
+   - Para `M > 8`, **no solo** desempaquetar la fila a L1d: **transponer la activación a layout block-major `xq_blk[nb][M][256]`**. Para `M=40`, 1 super-bloque de activaciones pesa apenas **~12.7 KiB** → cabe 100% en L1d (32 KB). Procesar `RCHUNK=16` filas × super-bloque `b` (`acc[16][40]` ≈ 2.5 KiB) desempaca cada super-bloque de pesos **1 sola vez** para los 40 tokens, mantiene el working set en **~19 KiB < L1d**, evita `Y.assign(0)` y conserva el mismo orden de reducción en `b` (`test_batch` sigue `< 1e-3`).
+   - **Estimación (no medida):** `~1300–1450 ms → ~450–850 ms` (~2.2–4× vs 1919 ms). Riesgo: bajo–medio (cubierto por `test_qdot` y `test_batch`).
+3. **Paso C (solo si sigue lejos de `llama-bench`):**
+   - Repacking de pesos en carga (`4×8` / `8×8` intercalado como `llama.cpp`/`ik_llama.cpp`). Mayor complejidad y acoplamiento al layout GGUF; no lo haría antes de medir el techo real con `llama-bench -p 40 -n 64 -t 4` en la misma CPU.
+   - `rope_apply` ([generate_tokens.cpp](file:///home/marco/source/repos/qwen-analisis/qwen-geometric/src/application/generate_tokens.cpp#L151-L169)): precalcular `inv_freq` (y tabla `cos/sin`) es un cleanup fácil de 10 líneas, pero su impacto es chico frente a FFN.
+
+---
+
+### 3) Evaluación honesta de `Q3_K_S` vs `Q3_K_M` vs `Q4_K_M` (+ `imatrix`)
+
+- **Problema estadístico (evidencia):** con `n=50` y `p=0.70`, el error estándar es `6.5 pp` (±3.2 hechos a 1σ). Diferencias de 2–5 hechos entre `Q3_K_M` y `Q3_K_S` son puro ruido si no usás métricas continuas y pruebas pareadas.
+- **Prerrequisito técnico obligatorio:** **no compares prefill de `Q3_K` vs `Q4_K` hasta agregar el kernel AVX2 batcheado para `Q3_K`** en `dot_rows_q8` ([dequantizer.cpp](file:///home/marco/source/repos/qwen-analisis/qwen-geometric/src/ports/dequantizer.cpp#L1146), [L1224-L1232](file:///home/marco/source/repos/qwen-analisis/qwen-geometric/src/ports/dequantizer.cpp#L1224-L1232)). Hoy `Q3_K` cae a `M` llamadas virtuales por fila.
+- **Métricas mínimas recomendadas (siempre contra referencia `F16` o `Q8_0`, nunca contra `Q4_K_M`):**
+  1. **PPL de corpus fijo** (no de un solo prompt): WikiText-2 test + corpus ES/instrucciones/código/JSON (2k–8k tokens, ventana 256–512).
+  2. **Divergencia KL forward** `D_KL(P_ref || P_q)` (media, p95, p99) + **top-1 agreement %** + **top-5 overlap** en 1k–2k tokens. Tiene mucho menor varianza que 50 hechos binarios.
+  3. **Set factual/instruccional ampliado** (≥150–200 ítems, greedy `-t 0`) con **test de McNemar pareado** (regresiones vs mejoras ítem a ítem).
+  4. **Eficiencia normalizada:** RSS pico (`/usr/bin/time -v`), decode sostenido intercalado (mismo governor), **latencia por hecho correcto** (`ms_total / accuracy`) y **J/token** via Intel RAPL (`/sys/class/powercap/intel-rapl/`).
+     - *Nota ilustrativa (no medida para `Q3_K_M` decode):* aunque `Q3_K_M` fuera ~17% más rápido en decode por mover menos bytes, caer de 35/50 (70%) a 27/50 (54%) **empeora la latencia por hecho correcto** (~+10%). Solo compensa si tenés techo duro de RAM o si `imatrix` recupera gran parte de la caída.
+- **¿Vale la pena `imatrix`?** **Sí, altísimo ROI** (herramienta externa, cero cambios al motor para `Q3_K_M`/`Q3_K_S`). En modelos de 1.5B, 3-bit sin calibrar pega mucho más fuerte que en 7B+; un `imatrix` ES+EN+código+instrucciones (512–1024 chunks, **disjunto** del set de eval) es la palanca estándar para recuperar calidad en `Q3_K_M` y `Q4_K_M`. Igual sé escéptico: en 1.5B suele cerrar parte importante de la brecha de PPL, rara vez iguala al 100% el recall factual de `Q4_K_M`.
+- **Nota de código sobre `IQ4_XS` / `IQ3_XS`:** en literatura/comunidad suelen dominar a `Q3_K_S`/`Q4_K_S` en KL a igual tamaño, **pero** [gguf_loader.cpp](file:///home/marco/source/repos/qwen-analisis/qwen-geometric/src/infrastructure/gguf_loader.cpp#L15-L39) y `dequantizer.cpp` **no soportan `IQ*`** (y además hay un **bug latente**: `NUM_GGML_TYPES=18` sin *bounds check*, y el índice 15 está etiquetado `IQ4_XS` cuando en GGML real es `Q8_K` y `IQ4_XS` es 23). Los dejaría para Fase 3 solo si aparece un techo duro de RSS < 950 MB.
+
+---
+
+### 4) Ángulos 2026 realistas en CPU sin GPU (filtrados contra hype)
+
+- **Real, probado y aplicable a i7-10510U (AVX2+FMA+F16C, sin AVX-512/VNNI):**
+  - **Repacking intercalado de pesos en carga (`4×8`/`8×8`)** al estilo `llama.cpp` / `ik_llama.cpp` (principalmente para prefill).
+  - **Tuning térmico/energético con RAPL + afinidad a 4 núcleos físicos:** bajar PL1/throttling puede estabilizar decode cerca de ~55 ms/tok en vez de caer a 97 ms/tok.
+  - **KV cache `F16` (o `Q8_0`)** solo si operás con `--ctx >= 2048` (a `--ctx 256` son solo 14 MiB; a `--ctx 2048` son 112 MiB → 56 MiB en `F16`).
+  - **Modelo nativamente eficiente (si el objetivo final permite cambiar pesos):** un 1.5B–2B ternario nativo (tipo BitNet b1.58 2B4T) o arquitecturas más nuevas con embeddings atados / MTP sí rompen la pared de 17.25 GB/s en CPU (2–4× menos bytes/token o más tokens por pasada), algo imposible solo tocando kernels sobre `Q4_K_M`.
+- **Escéptico / hype para este hardware:**
+  - **T-MAC / `Vec-LUT` (`vlut.cpp`) sobre `Q4_K` en AVX2:** el salto de 2–4× real ocurre en **1–2 bit / ternario** (y ARM NEON o AVX-512 VBMI). En Comet Lake (`pshufb` es intra-lane de 16 B, sin `vpermb` ni VNNI), para `Q4_K` un buen `vpmaddubsw` + `vpmaddwd` suele competir o ganar.
+  - **Speculative decoding con draft model (`0.5B` para `1.5B`):** cuesta ~350 MB extra de RAM y, siendo 1/3 del tamaño, exige tasas de aceptación muy altas solo para empatar; además hoy con `M=5` lento en prefill empeoraría. Prompt lookup n-gram (order≥3 adaptativo) solo paga en RAG/copia/código repetitivo.
+  - **FlashAttention, AMX/VNNI/AVX-512, pruning/skipping training-free:** irrelevantes en `ctx ≤ 512` (atención = 0.8%) o inexistentes en i7-10510U o ya refutados.
+
+---
+
+### 5) Qué NO haría por bajo retorno
+
+- **No seguir invirtiendo en `Q4_K_S`** (−18 MB, +7.9% PPL prompt) ni en **`Q2_K`** (20/50 colapsado).
+- **No evaluar ni optimizar `Q3_K_S` antes** de (a) verificar deduplicación `token_embd`/`output` en `Q4_K_M`, (b) probar `Q3_K_M + imatrix` y (c) tener el kernel batcheado `Q3_K`.
+- **No micro-optimizar `RoPE`, `RMSNorm` ni `softmax` antes** de arreglar `dot_rows_q8` (suman < 2–3% del tiempo de prefill).
+- **No cuantizar KV cache mientras el uso sea `--ctx 256`** (14 MiB).
+- **No meter `spin-wait` agresivo en `ThreadPool`** sin medir RAPL: puede bajar 3–6 ms/tok de barrera pero quemar mucha batería/térmica en un portátil 15W (si lo prueban, que sea spin corto + yield/CV).
+- **No implementar `IQ*` ni `T-MAC`/`Vec-LUT` todavía** sobre Qwen2.5-1.5B `Q4_K`: complejidad alta para ganancia incierta o nula frente a Fase 0+1.
+- **No seguir buscando auto-hit semántico en `h_0` ni sublayer skipping** (ya refutados limpiamente con datos).
+
+---
+
+### Orden sugerido de ejecución (cuando aprueben editar)
+
+1. **Fase 0** (sin riesgo): medir `llama-bench` oracle en la misma CPU, verificar si `token_embd`/`output` están atados, combinar `QGEO_THREADS=4 QGEO_PREFILL_BATCH=64`, corregir `-t 0` greedy + `logprob_under` opt-in + `_cvtsh_ss` + *bounds check* en `gguf_loader.cpp`.
+2. **Fase 1**: eliminar `Y.assign(0)`, fusionar `Q/K/V` y `Gate+Up+SwiGLU` con 1 cuantización por bloque, y reescribir `dot_rows_q8` (`MR=4` + `int32` por super-bloque + `xq_blk[nb][M][256]` en L1d).
+3. **Fase 2**: deduplicar `token_embd` si procede (−125 MiB RSS), agregar kernel batcheado `Q3_K`, correr `imatrix` + eval honesto (`F16`/`Q8_0` ref, PPL corpus, KL p95/p99, McNemar en ≥150 ítems, RAPL).
+
+Si quieren, el próximo paso es confirmar: (1) si tienen instalado `llama-bench` / `llama-imatrix` para correr la calibración, y (2) qué `--ctx` real y qué techo duro de RSS/batería son su objetivo principal (p. ej. `--ctx 256` vs `2048+`).

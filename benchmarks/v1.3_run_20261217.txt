@@ -1,0 +1,45 @@
+╔════════════════════════════════════════════════════════════╗
+║  SEMANTIC GEOMETRY v1.3 - Prefetch causal, arena > L3      ║
+╚════════════════════════════════════════════════════════════╝
+
+[1] Configuracion del Cubo Semantico:
+  Rango: [-1, 1]  Bits/eje: 20  Niveles: 1048576
+  Resolucion: 1.90735e-06  Error maximo: +-9.53674e-07
+
+[2] Arena: 4096 subcubos de 4 KB = 16 MB
+[3] Secuencia sintetica: 200000 tokens, clusters de 8, p_in_cluster=0.8 (clusters dispersos en memoria)
+  Pares de entrenamiento: 159999
+  Acierto Vidente (test): total=80.14%  top-1=80.12%  top-2=80.12%  top-3=80.12%  top-4=80.12%
+
+[4] Patron de acceso: 3000 tokens del split de prueba.
+  Kernel denso por token: matvec 16x128 (oculta latencia prefetch).
+
+[5] Benchmarks intercalados (9 rondas, warm-up, pipeline causal):
+─────────────────────────────────────────────────────────────
+  SIN prefetch               mediana=   6689 us  min=   6542 us  max=   7525 us  checksum=86341.430
+  Vidente top-1              mediana=   7122 us  min=   6810 us  max=   7381 us  checksum=86341.430
+  Vidente top-2              mediana=   7268 us  min=   7225 us  max=   7959 us  checksum=86341.430
+  Vidente top-4              mediana=   8036 us  min=   7774 us  max=   9049 us  checksum=86341.430
+  CONTROL aleatorio top-1    mediana=   7185 us  min=   6990 us  max=   8262 us  checksum=86341.430
+  CONTROL aleatorio top-4    mediana=   8756 us  min=   8285 us  max=  10539 us  checksum=86341.430
+  Checksums identicos entre modos: SI
+─────────────────────────────────────────────────────────────
+Mejora vs SIN prefetch (mediana / minimo):
+  Vidente top-1             -6.47% / -4.10%
+  Vidente top-2             -8.66% / -10.44%
+  Vidente top-4             -20.14% / -18.83%
+  CONTROL aleatorio top-1   -7.42% / -6.85%
+  CONTROL aleatorio top-4   -30.90% / -26.64%
+
+[6] Mapeo Cubo <-> Von Neumann:
+  Original:   (-0.345678901235, 0.876543210988, -0.123456789012)
+  Indice:     429812918482308672
+  Recuperado: (-0.345679612808, 0.876542927306, -0.123458026369)
+
+[7] Prueba de SemanticLookupTable:
+  Resultados precomputados: 1000
+  Lookup tolerancia 0.05: MISS (esperado, punto no precomputado)
+
+╔════════════════════════════════════════════════════════════╗
+║  FIN DEL BENCHMARK                                         ║
+╚════════════════════════════════════════════════════════════╝

@@ -1,0 +1,15 @@
+cargando artefacto 0.5B a float32...
+pesos cargados en 3.0s  tensores=290
+LoRA params: 829440 rank 2
+muestras: 50
+holdout inicial QA loss=1.6659  gen_text=5.3582
+ep1 20/72 tx loss=4.9808 elapsed=12.8s
+ep1 40/72 qa loss=0.0676 elapsed=27.9s
+ep1 60/72 qa loss=0.2529 elapsed=44.1s
+EPOCH 1: QA_loss=0.6874 TX_loss=5.3350 tiempo 53.4s
+ep2 20/72 tx loss=3.9752 elapsed=16.6s
+ep2 40/72 tx loss=5.6649 elapsed=32.3s
+ep2 60/72 tx loss=5.2310 elapsed=47.3s
+EPOCH 2: QA_loss=0.3178 TX_loss=4.8690 tiempo 56.6s
+TOTAL 110.0s holdout QA loss=0.4666 gen_text=4.6791
+guardado adapter

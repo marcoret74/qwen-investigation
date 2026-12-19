@@ -1,0 +1,31 @@
+╔════════════════════════════════════════════════════════════╗
+║  SEMANTIC GEOMETRY v2.0 - GGUF real (Qwen2.5-1.5B Q4_K_M)  ║
+╚════════════════════════════════════════════════════════════╝
+
+[0] Archivo: /home/marco/source/repos/qwen-quant-lab/models/qwen15-Q4_K_M.gguf
+    Tamano: 1.04 GiB (1117320736 bytes), 272783 bloques de 4 KB
+
+[1] A) Lectura SECUENCIAL del GGUF completo (token denso):
+    configs intercalados, 3 rondas
+    sin prefetch software            mediana= 13.57 GB/s  (min=13.20 max=14.36)
+    prefetch +1 bloque, 8 lineas     mediana= 14.49 GB/s  (min=14.33 max=14.61)
+    prefetch +1 bloque, 64 lineas    mediana= 14.96 GB/s  (min=14.93 max=15.05)
+    prefetch +4 bloques, 8 lineas    mediana= 17.25 GB/s  (min=17.22 max=17.48)
+    Checksums identicos entre modos: SI
+
+    Cota de tokens/s leyendo el archivo completo por token: 15.4 tok/s (proxy)
+
+[2] B) Acceso DISPERSO causal (bloques reales de 4 KB del GGUF):
+    Acierto Vidente top-1 (test): 78.00%
+    3000 tokens, 7 rondas intercaladas, checksum identico: SI
+    SIN prefetch                   med=  1126 us  min=  1054  vs base=   0.00%
+    Vidente top-1, 1 linea         med=  1141 us  min=   998  vs base=  -1.33%
+    Vidente top-1, 4 lineas        med=  1102 us  min=  1026  vs base=   2.13%
+    Vidente top-1, 8 lineas        med=  1088 us  min=   999  vs base=   3.37%
+    Vidente top-1, 16 lineas       med=  1311 us  min=  1091  vs base= -16.43%
+    Vidente top-1, 64 lineas       med=  1651 us  min=  1397  vs base= -46.63%
+    CONTROL aleatorio, 8 lineas    med=  1447 us  min=  1256  vs base= -28.51%
+    Baseline: 10.91 GB/s efectivos en bloques dispersos
+
+Nota: el archivo esta en page cache / RAM; 1.1 GB >> L3 8 MB.
+Cada bloque de 4 KB se lee como uint64 (sin reinterpretar floats).

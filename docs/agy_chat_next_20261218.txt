@@ -1,0 +1,92 @@
+Leyendo el código actual en `qwen-geometric` y los benchmarks de `qwen-investigation`, el panorama del siguiente tramo queda muy claro. Hay **dos hallazgos directos en el código** que explican gran parte del cuello de botella actual de prefill y condicionan cómo evaluar `Q3_K_S`.
+
+---
+
+### 1) Próximo cuello de botella real y qué experimento hacer primero
+
+**Orden de prioridad concreto:**
+
+1. **Primero (experimento de filtro, ~10 min, sin tocar C++): correr `Q3_K_S` en los 50 hechos de `qwen-quant-lab` + PPL de corpus fijo.**
+   - **Por qué primero:** es un gate binario barato. `Q3_K_M` ya perdió **−8 hechos** (`27/50` vs `35/50` en `Q4_K_M`) y `Q2_K` cayó a `20/50`. Como `Q3_K_S` empuja aún más tensores a `Q3_K` puro (`816 MiB`), su probabilidad de quedar ≤ `27/50` es alta. Si no pasa tu piso de calidad aceptable, descartás 3-bit hoy sin perder tiempo escribiendo kernels nuevos.
+   - **Trampa detectada en el código si medís latencia de `Q3_K_S` / `Q3_K_M` hoy:** en [dequantizer.cpp](file:///home/marco/source/repos/qwen-analisis/qwen-geometric/src/ports/dequantizer.cpp#L1146-L1232), `SIMDDequantizer::dot_rows_q8` solo tiene el camino batcheado AVX2 (`dot_q4_k_q8_m<8/4>`) y el prefetch para `Q4_K` y `Q6_K`. **`Q3_K` cae al fallback de la línea 1224** (`for r ... for m ... dot_quantized`), re-leyendo y desempacando cada fila de pesos **`M` veces** durante el prefill. Por eso: primero validá calidad de `Q3_K_S`; recién si aprueba calidad, implementá `dot_q3_k_q8_m<8>` antes de comparar su prefill contra `Q4_K_M`.
+
+2. **Segundo (mayor impacto real en UX, válido para `Q4_K_M` o cualquier quant que gane): optimizar el prefill batcheado (`forward_layer_batch` + `dot_rows_q8` + `prefill_batch`).**
+   - Para un prompt chat de ~40 tokens, `1.2–1.75 s` de prefill equivale al tiempo de ~18–25 tokens de decode y domina el TTFT de prompt único. En el código actual hay ineficiencias estructurales claras que explican ese tiempo (detalladas en el punto 2).
+
+3. **Tercero (condicional, solo si subís contexto): KV cache a `int8`.**
+   - Según [generate_tokens.cpp](file:///home/marco/source/repos/qwen-analisis/qwen-geometric/src/application/generate_tokens.cpp#L85-L88) y [README.md](file:///home/marco/source/repos/qwen-analisis/qwen-geometric/README.md#L79-L80), el KV cache F32 ocupa `28 × 2 × 2 × ctx × 128 × 4 B = 56 KiB/token`. Con `--ctx 256` son apenas **14 MiB** (~1.2% de los 1119 MB RSS) y en prompts de ~40 tokens el working set activo de KV cabe en la L3 de 8 MB. Solo paga si querés trabajar con `--ctx 2048–8192` (~112–448 MiB en F32) para bajar RSS o ancho de banda de atención larga.
+
+4. **Cuarto (NO hacer ahora): rediseñar descriptor de intención para caché semántica** (ver punto 4).
+
+---
+
+### 2) Hipótesis concretas de código/algoritmo para explicar el prefill lento (1.2–1.75 s en ~40 tokens)
+
+Lo primero para instrumentar sin adivinar: [`GenerationStats`](file:///home/marco/source/repos/qwen-analisis/qwen-geometric/include/qwgeo/application/generate_tokens.hpp#L48-L50) **ya mide** `batch_qkv_ms`, `batch_attn_ms` y `batch_ffn_ms`, pero [`main.cpp`](file:///home/marco/source/repos/qwen-analisis/qwen-geometric/src/main.cpp#L500-L508) no los imprime todavía con `-v`. Exponer esos 3 contadores separa de inmediato cuánto se va en matmuls vs atención.
+
+Revisando el camino real de prefill en [generate_tokens.cpp](file:///home/marco/source/repos/qwen-analisis/qwen-geometric/src/application/generate_tokens.cpp#L483-L657) y [dequantizer.cpp](file:///home/marco/source/repos/qwen-analisis/qwen-geometric/src/ports/dequantizer.cpp#L989-L1233), hay **5 cuellos verificados**:
+
+1. **`prefill_batch = 32` fuerza DOS barridos completos de los pesos del modelo para ~40 tokens (impacto alto).**
+   - En [generate_tokens.hpp](file:///home/marco/source/repos/qwen-analisis/qwen-geometric/include/qwgeo/application/generate_tokens.hpp#L36), `prefill_batch = 32` por defecto (aunque [`generate()`](file:///home/marco/source/repos/qwen-analisis/qwen-geometric/src/application/generate_tokens.cpp#L946) lo clampa hasta `128`).
+   - En modo `--chat`, el template de Qwen + tu prompt suele sumar ~38–45 tokens. El bucle de [`prefill()`](file:///home/marco/source/repos/qwen-analisis/qwen-geometric/src/application/generate_tokens.cpp#L871-L905) hace una pasada completa por las 28 capas para `M = 32` y **una segunda pasada completa por todas las matrices de pesos** para los `M = 8` tokens restantes. En un i7-10510U limitado a ~13–17 GB/s de DRAM, leer ~900 MB de pesos dos veces en vez de una duplica el piso de ancho de banda de memoria.
+   - **Hipótesis:** subir `prefill_batch` a `64` (o adaptarlo al largo del sufijo hasta 64/96) recorta a la mitad el tráfico DRAM de pesos en prompts de 33–64 tokens.
+
+2. **`forward_layer_batch` NO fusiona QKV ni Gate/Up y corre `quantize_activation` + `SwiGLU` en 1 solo hilo (impacto alto).**
+   - Mientras decode ya fusiona Q/K/V ([`forward_attention`](file:///home/marco/source/repos/qwen-analisis/qwen-geometric/src/application/generate_tokens.cpp#L288-L315)) y Gate/Up ([`forward_ffn`](file:///home/marco/source/repos/qwen-analisis/qwen-geometric/src/application/generate_tokens.cpp#L410-L422)), en [`forward_layer_batch`](file:///home/marco/source/repos/qwen-analisis/qwen-geometric/src/application/generate_tokens.cpp#L539-L653):
+     - Llama a [`matmul_batch`](file:///home/marco/source/repos/qwen-analisis/qwen-geometric/src/application/generate_tokens.cpp#L483-L510) **3 veces separadas** para Q, K, V (L539–541) y **2 veces separadas** para Gate, Up (L625–626) sobre el mismo `b_norm_`. Eso re-cuantiza `b_norm_` **5 veces por capa** en vez de 2 y dispara **6 barreras `std::mutex + condition_variable`** en [`ThreadPool::parallel_for`](file:///home/marco/source/repos/qwen-analisis/qwen-geometric/include/qwgeo/infrastructure/thread_pool.hpp#L50-L80) por capa (**168 wakeups** por lote, **336** con 2 lotes para 40 tokens).
+     - `matmul_batch` (L494–500) cuantiza las `M` activaciones en **1 solo hilo** (`for m=0..M-1`), incluyendo `b_inter_` (`M × 8960` floats) en cada capa.
+     - Líneas 629–633 calculan SwiGLU (`1.0f / (1.0f + std::exp(-g))`) sobre `M × 8960` en **1 solo hilo** con `std::exp` escalar (~8–10 millones de `std::exp` en single-thread para 40 tokens). Fusionarlo en el `parallel_for` de Gate+Up (como en decode) o paralelizar por filas elimina ese cuello.
+
+3. **`dot_rows_q8` con `M > 8` re-desempaqueta cada fila de pesos `ceil(M/8)` veces (impacto medio-alto).**
+   - En [dequantizer.cpp](file:///home/marco/source/repos/qwen-analisis/qwen-geometric/src/ports/dequantizer.cpp#L1184-L1220), para `M = 32` (o `64`), el loop `for (; m + 8 <= M; m += 8)` llama a `dot_q4_k_q8_m<8>` **4 veces** (u 8 veces) por cada fila `r`. Cada vez repite `f16_to_f32(d_h)`, `f16_to_f32(dmin_h)`, `get_scale_min_k4`, extracción de nibbles en `Q4_K`, y en `Q6_K` (`ffn_down`) toda la reconstrucción `ql0/ql1/qhv` → `qv[0..3]` y `sv[0..3]`.
+   - Subir el template a `M = 16` o `32` desbordaría los 16 registros YMM de AVX2 (`acc[0..7]` ya usa 8 YMM).
+   - **Alternativa mejor para `M >= 16`:** desempaquetar **1 vez por fila** los pesos cuantizados a un scratchpad por hilo en **L1d** (`uint8_t/int8_t wq[in_dim]` + `scales/mins`: para `in_dim=1536` son ~1.5 KB; incluso para `inter=8960` en `Q6_K` son ~8.75 KB, cabe cómodo en los 32 KB de L1d del i7-10510U), y barrer todos los grupos `m = 0..M` en bloques de 8 sobre ese buffer en L1d.
+
+4. **Contención SMT (`QGEO_THREADS=8` vs `4`), `rope_apply`, y `QGEO_PF` desactivado por defecto (impacto medio).**
+   - **Threads:** [`TokenGenerator`](file:///home/marco/source/repos/qwen-analisis/qwen-geometric/src/application/generate_tokens.cpp#L76-L82) usa `8` hilos por defecto. El i7-10510U tiene **4 núcleos físicos / 8 hilos SMT**: en prefill compute-bound con AVX2, 8 hilos compiten por las 4 unidades FMA y los 32 KB de L1d por core, y duplican contención del `ThreadPool`. Medir `QGEO_THREADS=4` vs `8` en prefill y decode es una prueba inmediata.
+   - **RoPE:** [`rope_apply`](file:///home/marco/source/repos/qwen-analisis/qwen-geometric/src/application/generate_tokens.cpp#L151-L169) recalcula `std::pow(theta_base, ...)`, `std::cos` y `std::sin` dentro del loop de **cada head** (`12 + 2 = 14` veces por token × 28 capas × 40 tokens ≈ 1 millón de llamadas `pow/cos/sin`). Precalcular `inv_freq[64]` al construir el generador y computar `cos/sin` una vez por `(pos, i)` fuera del loop de heads elimina ~93% de esas llamadas.
+   - **Prefetch:** en [`dot_rows_q8`](file:///home/marco/source/repos/qwen-analisis/qwen-geometric/src/ports/dequantizer.cpp#L1154-L1157), `QGEO_PF` está en `0` por defecto aunque en `qwen-investigation` v2.0 dio +27% de ancho de banda secuencial en GGUF (`+4` bloques, `8` líneas). Conviene medir `QGEO_PF=1` específicamente en prefill y decode.
+
+5. **Atención de prefill (`forward_layer_batch` L585–609): probablemente NO es el cuello en ~40 tokens (impacto bajo para prompts cortos).**
+   - Aunque la atención de prefill corre en 1 hilo, usa [`SoftmaxSIMD::compute`](file:///home/marco/source/repos/qwen-analisis/qwen-geometric/src/infrastructure/softmax_simd.cpp#L54-L58) con `std::exp` escalar y un loop escalar para `Scores @ V` ([L600-L604](file:///home/marco/source/repos/qwen-analisis/qwen-geometric/src/application/generate_tokens.cpp#L600-L604)), para `M = 40` tokens hace ~34 MFLOPs en 28 capas frente a ~104 GFLOPs equivalentes en los matmuls. Confirmarlo con `batch_attn_ms`; solo vale paralelizar/vectorizar atención si apuntan a prompts de 500–2000 tokens.
+
+---
+
+### 3) Qué tests o métricas faltan para una decisión de cuantización defendible (`Q3_K_S` vs `Q3_K_M` vs `Q4_K_M`)
+
+1. **PPL de corpus fijo con sliding/strided window (no PPL de 1 prompt):**
+   - Medir cross-entropy sobre un texto hold-out reproducible (~32–64 KB mixto español + instrucción + código/JSON) usando los logits de prefill, comparando `Q4_K_M`, `Q3_K_M`, `Q3_K_S` (y `F16` como cota superior en `llama.cpp` si lo tienen disponible). Un "+7.9% en 1 prompt" tiene demasiada varianza para decidir.
+2. **Batería conductual corta junto a los 50 hechos (`qwen-quant-lab`):**
+   - En cuantizaciones 3-bit, la falla típica no es solo perder datos factuales: es **deriva de idioma** (esp→en), **rotura de formato** (JSON/instrucciones estrictas), **aritmética de 2 pasos** y **bucles/EOS tardío**. Agregar ~20–30 prompts de ese tipo con check automático evita elegir un quant que "pasa hechos cortos" pero se degrada al generar 100 tokens.
+3. **Divergencia respecto al modelo de referencia (`Q4_K_M` o `F16`): KL divergence y Top-1 agreement:**
+   - [`test_cmp.cpp`](file:///home/marco/source/repos/qwen-analisis/qwen-geometric/src/test_cmp.cpp) ya compara top-5 de logits. Extender ese esquema a ~200–500 posiciones de texto real midiendo `KL(P_ref || P_q)` y `% Top-1 igual` detecta degradación silenciosa de calibración.
+4. **Métrica de eficiencia por tarea correcta + RSS pico real (`VmHWM`):**
+   - **Costo efectivo = `latencia_total_ms / tasa_acierto` y `tokens_generados_por_hecho`:** si `Q3_K_S` divaga más tokens o falla más hechos, su ganancia de ancho de banda se anula.
+   - **RSS real del proceso (`VmHWM` / `/usr/bin/time -v`)**: [`main.cpp` L497](file:///home/marco/source/repos/qwen-analisis/qwen-geometric/src/main.cpp#L497) reporta `model->total_ram_bytes` (solo pesos), no KV cache + buffers + allocators.
+   - **Control de kernel antes de medir velocidad:** no comparar prefill de `Q3_K_S` contra `Q4_K_M` hasta que `Q3_K` tenga camino batcheado en `dot_rows_q8`; mientras tanto, comparar velocidad pura en **decode (`ms/tok`)** donde ambos usan `M=1`.
+5. **Probar `Q3_K_M` / `Q3_K_S` con `imatrix` (si la RAM < 1 GB es requisito duro):**
+   - En modelos 1.5B, generar el GGUF 3-bit con `imatrix` suele recuperar gran parte de la caída factual sin sumar 1 byte de RAM. (Nota: `IQ4_XS` está listado en la tabla de [`gguf_loader.cpp`](file:///home/marco/source/repos/qwen-analisis/qwen-geometric/src/infrastructure/gguf_loader.cpp#L33) pero falta en el `switch` de [`load_tensor`](file:///home/marco/source/repos/qwen-analisis/qwen-geometric/src/infrastructure/gguf_loader.cpp#L377-L416), y `Q4_0` no tiene kernel AVX2 en `dot_rows_q8`).
+
+---
+
+### 4) Qué NO haría ya por bajo retorno
+
+1. **NO rediseñar un descriptor de intención para caché semántica sobre `h_0`:**
+   - Ya refutaron `h_0` con datos (16/52 FP), incluso tras agregar heurísticas léxicas (`Jaccard`, stemmer, mapa de sinónimos) en [`semantic_cache.cpp`](file:///home/marco/source/repos/qwen-analisis/qwen-geometric/src/application/semantic_cache.cpp#L24-L110). Además, calcular `h_0` requiere correr todo el prefill (1.2–1.75 s), que es justamente el costo que querés ahorrar en prompt único. La caché exacta lossless (0 ms) + LCP KV prefix cache son el punto óptimo; si algún día quisieran routing aproximado, sería un pre-filtro determinista o un micro-encoder independiente antes del prefill, no `h_0`.
+2. **NO cuantizar el KV cache a `int8` mientras el rango de trabajo sea `--ctx 256–512`:**
+   - Ahorra ~10–20 MB sobre 8 GB de RAM total (~1% del RSS) y no acelera decode en prompts cortos.
+3. **NO insistir con `Q4_K_S` ni `Q2_K`, ni optimizar kernels de `Q3_K` si `Q3_K_S` cae igual o más que `Q3_K_M` en los 50 hechos** (salvo prueba con `imatrix`).
+4. **NO invertir más en `QGEO_SPEC` (speculative n-gram) para carga general:**
+   - Con 13.6% de aceptación y el costo de `compute_logits` (`151,936` filas en `Q6_K`) sobre el lote de verificación, solo sirve en workflows muy repetitivos (copy-paste/edición), no en QA o aritmética.
+5. **NO reabrir las líneas ya refutadas o fuera del camino de inferencia:** sublayer skipping/early-exit estático, logit biasing estático en BPE, steering 1D, atención FMM (`fmm_attention.cpp`) ni prefetch disperso de subcubos (en `qwen-investigation` v1.3–v2.0 dio ≤ +3.4% en el mejor caso de 8 líneas y hasta −47% con 64).
+6. **NO migrar `GGUFLoader` a `mmap` esperando bajar RAM activa o acelerar inferencia:** en decode cada token barre igual todo el working set (~0.9–1.06 GB), así que con 8 GB de RAM libre esas páginas deben estar residentes; `mmap` solo acelera el arranque en frío (~1.2 s) si el archivo ya está en page cache.
+
+---
+
+### Plan de acción recomendado (orden exacto)
+
+1. **Correr `Q3_K_S` en los 50 hechos + PPL de corpus fijo** (decisión go/no-go de 3-bit).
+2. **Exponer `batch_qkv_ms`, `batch_attn_ms`, `batch_ffn_ms` en `main.cpp -v` y correr micro-experimentos A/B sin refactor grande:** `prefill_batch = 64` (vs 32), `QGEO_THREADS = 4` (vs 8) y `QGEO_PF = 1` (vs 0).
+3. **Optimizar `forward_layer_batch` en `Q4_K_M` (y en `Q3_K` solo si aprobó el paso 1):** fusionar QKV y Gate+Up+SwiGLU paralelo, paralelizar `quantize_activation` por `m`, precalcular `RoPE` `inv_freq`/`cos`/`sin` por posición y desempaquetar cada fila de pesos 1 vez a scratchpad L1d en `dot_rows_q8` para `M > 8`.
+
+Si querés, cuando decidas avanzar con la implementación te armo los diffs paso a paso empezando por la instrumentación y el batching de prefill.
