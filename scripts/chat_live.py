@@ -7,7 +7,7 @@ que el motor los genera. Mantiene UN proceso `qwen_geometric --repl-json` vivo
 
 Uso:
   python3 scripts/chat_live.py
-  python3 scripts/chat_live.py --n 64 [--cps 140] [--no-stream]
+  python3 scripts/chat_live.py --n 64 [--ctx 256] [--cps 140] [--no-stream]
 Comandos: /exit, /quit, /clear (reinicia proceso)
 """
 import argparse, json, os, subprocess, sys, time
@@ -44,13 +44,13 @@ def stream_chunk(text, cps=140.0, enabled=True):
             time.sleep(delay)
 
 
-def start(bin_path, model, n_tokens, threads=None, stream=True):
+def start(bin_path, model, n_tokens, threads=None, stream=True, ctx=256):
     env = os.environ.copy()
     env["QGEO_TIE_EMBED"] = env.get("QGEO_TIE_EMBED", "1")
     if threads:
         env["QGEO_THREADS"] = str(threads)
     cmd = [bin_path, "--model", model, "--chat", "--profile", "min-resources",
-           "--ctx", "256", "-t", "0", "-n", str(n_tokens), "--repl-json"]
+           "--ctx", str(ctx), "-t", "0", "-n", str(n_tokens), "--repl-json"]
     if stream:
         cmd.append("--stream-json")
     return subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
@@ -60,6 +60,8 @@ def start(bin_path, model, n_tokens, threads=None, stream=True):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("-n", "--n", dest="n", type=int, default=64, help="tokens máximos por respuesta")
+    ap.add_argument("--ctx", type=int, default=256,
+                    help="contexto en tokens (default 256; se amplía solo si -n es mayor)")
     ap.add_argument("--threads", type=int, default=None)
     ap.add_argument("--model", default=MODEL)
     ap.add_argument("--bin", default=BIN)
@@ -75,8 +77,9 @@ def main():
         sys.exit(f"Binario no ejecutable: {args.bin}")
     anim = (args.typewriter == "on") or (args.typewriter == "auto" and sys.stdout.isatty())
     stream = not args.no_stream
+    ctx_eff = max(args.ctx, args.n + 64)
 
-    proc = start(args.bin, args.model, args.n, args.threads, stream=stream)
+    proc = start(args.bin, args.model, args.n, args.threads, stream=stream, ctx=ctx_eff)
     try:
         print("=== Qwen2.5-1.5B Q4_K_M · qwen-geometric · --profile min-resources ===")
         print("Escribe tu prompt. Comandos: /clear /exit   (Ctrl-D sale)")
@@ -93,7 +96,7 @@ def main():
                 proc.terminate()
                 try: proc.wait(timeout=5)
                 except Exception: proc.kill()
-                proc = start(args.bin, args.model, args.n, args.threads, stream=stream)
+                proc = start(args.bin, args.model, args.n, args.threads, stream=stream, ctx=ctx_eff)
                 print("(sesión reiniciada)")
                 continue
             t0 = time.perf_counter()
